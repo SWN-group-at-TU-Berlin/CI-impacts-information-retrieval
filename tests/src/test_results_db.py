@@ -76,7 +76,7 @@ def test_write_results_db_tables_and_relations(tmp_path, records):
         tmp_path / "results.sqlite",
         documents=[{"citation_id": "Text 2026", "title": "pasted text", "source_type": "text", "language": "en"}],
         chunks=[{"citation_id": "Text 2026", "chunk_id": 1, "text": "No infrastructure here.", "passed_ner": False}],
-        run={"extractor_model": "openai/gpt-oss-20b", "n_errors": 0},
+        run={"extractor_model": "openai/gpt-oss-20b", "n_errors": 0, "input_tokens": 1000, "output_tokens": 200, "est_cost_usd": 0.0001},
     )
     assert set(rdb.list_tables(path)) >= {"documents", "chunks", "infrastructure_cases", "v_cases_flat"}
     assert query(path, "SELECT count(*) FROM documents") == [(2,)]
@@ -90,7 +90,7 @@ def test_write_results_db_tables_and_relations(tmp_path, records):
     assert query(path, "SELECT target_asset FROM secondary_infrastructure_impacts ORDER BY id") == [("electricity grid",), ("drinking water supply",)]
     assert query(path, "SELECT field, old_value, new_value FROM judge_adaptations") == [("location", "near Cologne", "Cologne")]
     assert query(path, "SELECT has_cascading_impacts FROM chunks JOIN documents USING (doc_id) WHERE chunk_no = 0 AND citation_id = 'Koks 2022'") == [(1,)]
-    assert query(path, "SELECT extractor_model FROM runs") == [("openai/gpt-oss-20b",)]
+    assert query(path, "SELECT extractor_model, input_tokens, output_tokens, est_cost_usd FROM runs") == [("openai/gpt-oss-20b", 1000, 200, 0.0001)]
     # no orphans
     assert query(path, "SELECT count(*) FROM economic_impacts e LEFT JOIN infrastructure_cases c USING (case_id) WHERE c.case_id IS NULL") == [(0,)]
 

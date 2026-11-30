@@ -4,8 +4,9 @@
 Paste a text or upload a PDF -> document cleaning -> chunking -> NER pre-filter -> LLM-extractor -> postprocessing
 -> LLM-as-a-judge (optional) -> results as SQLite database (src/results_db.py) and csv.
 
-The LLMs are called via an OpenAI-compatible API, by default Hugging Face Inference Providers with the token of the
-signed-in visitor (see configs/config_space.yaml and hf_space/README.md).
+The LLMs are called via Hugging Face Inference Providers (provider pinned in configs/config_space.yaml). Who pays is set
+by the Space variable PAYER: "owner" (Space secret HF_TOKEN, only accounts in ALLOWED_USERS may run the pipeline) or
+"visitor" (token of the signed-in visitor), see hf_space/README.md.
 
 run locally from the project root:
     HF_TOKEN=<your token> uv run python hf_space/app.py
@@ -41,6 +42,7 @@ def gpu(duration: int):
 
 
 import gradio as gr  # noqa: E402
+import llm_backend  # noqa: E402
 import pandas as pd  # noqa: E402
 
 import src.results_db as rdb  # noqa: E402
@@ -54,8 +56,11 @@ HF_ROUTER = "router.huggingface.co"
 MAX_PDF_PAGES = int(os.getenv("MAX_PDF_PAGES", "15"))
 MAX_CHUNKS = int(os.getenv("MAX_CHUNKS", "30"))  # upper limit of the slider: chunks sent to the LLMs per run
 GPU_DURATION = int(os.getenv("GPU_DURATION", "120"))  # ZeroGPU: max. seconds of GPU time for document cleaning + NER per run
-# True: anonymous visitors use the Space secret HF_TOKEN (billed to the Space owner). Always True when run locally.
-ALLOW_SPACE_TOKEN = os.getenv("ALLOW_SPACE_TOKEN", "0") == "1" or "SPACE_ID" not in os.environ
+ON_SPACE = "SPACE_ID" in os.environ
+# who pays the LLM calls: "owner" -> Space secret HF_TOKEN, "visitor" -> token of the signed-in visitor
+PAYER = os.getenv("PAYER", "owner").strip().lower()
+# Hugging Face usernames which may run the pipeline (comma separated), required for PAYER=owner on the Space
+ALLOWED_USERS = {u.strip().lower() for u in os.getenv("ALLOWED_USERS", "").split(",") if u.strip()}
 
 
 def oauth_available() -> bool:
@@ -123,54 +128,31 @@ def ensure_docling_models() -> None:
     )
 
 
-def build_models(api_key: str, use_judge: bool):
-    """LLM-extractor (incl. LangGraph workflow) and LLM-as-a-judge, as in examples/extract_ci_impacts.py"""
-    import src.models.graph as lg
-    import src.models.llm_extract as le
-    import src.models.llm_judge as lj
-    import src.models.prompts as pr
-    from src.models.schemas import JUDGE_FIELD_SCHEMA
-    from src.tools.ner import get_infrastructure_entities
-
-    llm_extract = le.LlmExtract(
-        model=s.LLM_EXTRACTOR_MODEL,
-        base_url=s.LLM_EXTRACTOR_BASE_URL,
-        api_key=api_key,
-        tools=[get_infrastructure_entities],
-        max_tokens=8192,
-        reasoning_effort="low",
-    )
-    lg.build_graph(llm_extract)
-    llm_judge = None
-    if use_judge:
-        llm_judge = lj.LlmJudge(
-            model=s.JUDGE_MODEL,
-            base_url=s.JUDGE_BASE_URL,
-            api_key=api_key,
-            prompt=pr.judge_prompt,
-            field_schema=JUDGE_FIELD_SCHEMA,
-            extra_rules=pr.JUDGE_EXTRA_RULES,
-            ner_fn=lambda text: get_infrastructure_entities.invoke({"text": text}) or [],
-            batch_size=5,
-            max_tokens=8000,
+def resolve_api_key(oauth_token: gr.OAuthToken | None, profile: gr.OAuthProfile | None) -> str:
+    """API key of the LLM endpoints after the access check, raises gr.Error if the visitor may not run the pipeline.
+    Own vLLM servers -> VLLM_API_KEY; Inference Providers -> Space secret HF_TOKEN (PAYER=owner) or token of the visitor.
+    Locally (not on a Space) there is no access check, the environment variable HF_TOKEN is used if not signed in.
+    """
+    try:
+        return llm_backend.select_api_key(
+            on_space=ON_SPACE,
+            payer=PAYER,
+            allowed_users=ALLOWED_USERS,
+            router=HF_ROUTER in s.LLM_EXTRACTOR_BASE_URL,
+            username=profile.username if profile is not None else None,
+            visitor_token=oauth_token.token if oauth_token is not None else None,
+            owner_token=os.getenv("HF_TOKEN"),
+            vllm_api_key=s.VLLM_API_KEY,
         )
-    return llm_extract, llm_judge
-
-
-def resolve_api_key(oauth_token: gr.OAuthToken | None) -> str | None:
-    """API key of the LLM endpoints: own vLLM servers -> VLLM_API_KEY, HF Inference Providers -> token of the visitor"""
-    if HF_ROUTER not in s.LLM_EXTRACTOR_BASE_URL:
-        return s.VLLM_API_KEY
-    if oauth_token is not None:
-        return oauth_token.token
-    return os.getenv("HF_TOKEN") if ALLOW_SPACE_TOKEN else None
+    except llm_backend.AccessError as e:
+        raise gr.Error(str(e)) from e
 
 
 def api_error_hint(error: str) -> str | None:
     """Explanation of LLM API errors that would occur for every chunk (authentication, quota, model), else None"""
     hints = {
         "401": "the API key was rejected. Sign out and sign in with Hugging Face again.",
-        "402": "your monthly Inference Providers credit is used up (free accounts: small monthly quota).",
+        "402": "the Inference Providers credit of the paying account is used up (owner: buy credit under huggingface.co/settings/billing).",
         "403": "your Hugging Face login/token is not allowed to call Inference Providers. Sign out and sign in again and "
         "allow the 'inference' permission; a token in HF_TOKEN needs the permission 'Make calls to Inference Providers'.",
         "404": f"the model is not available on Inference Providers: check LLM_EXTRACTOR_MODEL ({s.LLM_EXTRACTOR_MODEL}) and JUDGE_MODEL ({s.JUDGE_MODEL}).",
@@ -246,7 +228,14 @@ def prepare_chunks(text: str, pdf_file: str | None, workdir: str) -> dict:
 # --- Pipeline run --------------------------------------------------------------------------------------------------
 
 
-def run_pipeline(text: str, pdf_file, use_judge: bool, max_chunks: int, oauth_token: gr.OAuthToken | None = None):
+def run_pipeline(
+    text: str,
+    pdf_file,
+    use_judge: bool,
+    max_chunks: int,
+    oauth_token: gr.OAuthToken | None = None,
+    profile: gr.OAuthProfile | None = None,
+):
     """Generator for the UI: yields (log, records table, db file, csv file, table names)"""
     import src.pipeline as pl
 
@@ -258,9 +247,7 @@ def run_pipeline(text: str, pdf_file, use_judge: bool, max_chunks: int, oauth_to
 
     if not (text and text.strip()) and pdf_file is None:
         raise gr.Error("Paste a text or upload a PDF.")
-    api_key = resolve_api_key(oauth_token)
-    if not api_key:
-        raise gr.Error("Please sign in with Hugging Face first: the LLMs run on your own Inference Providers quota.")
+    api_key = resolve_api_key(oauth_token, profile)
 
     workdir = Path(tempfile.mkdtemp(prefix="ci_impacts_"))
     started_at, time0 = time.strftime("%Y-%m-%dT%H:%M:%S"), time.time()
@@ -282,7 +269,7 @@ def run_pipeline(text: str, pdf_file, use_judge: bool, max_chunks: int, oauth_to
     yield update()
 
     # 4. LLM-extractor -> postprocessing -> LLM-as-a-judge, per chunk
-    llm_extract, llm_judge = build_models(api_key, use_judge)
+    llm_extract, llm_judge, usages = llm_backend.build_models(api_key, s.LLM_EXTRACTOR_MODEL, s.LLM_EXTRACTOR_BASE_URL, s.JUDGE_MODEL if use_judge else None, s.JUDGE_BASE_URL)
     pipeline = pl.CiImpactPipeline(get_chunker(), llm_extract, llm_judge, retry_wait=10, verbose=False)
     records = []
     for i, chunk in enumerate(to_llm):
@@ -306,6 +293,10 @@ def run_pipeline(text: str, pdf_file, use_judge: bool, max_chunks: int, oauth_to
     if not to_llm:
         log.append("- ⚠ No chunk mentions an infrastructure asset (NER pre-filter), so nothing was sent to the LLMs.")
 
+    usage = llm_backend.run_usage(usages)
+    cost = f", estimated cost ${usage['est_cost_usd']:.4f}" if usage["est_cost_usd"] is not None else ""
+    log.append(f"- LLM usage: {usage['input_tokens']:,} input + {usage['output_tokens']:,} output tokens{cost}")
+
     # 5. results database
     df_all = pd.concat(records, ignore_index=True) if records else pd.DataFrame()
     stem = re.sub(r"\W+", "_", citation)
@@ -322,6 +313,7 @@ def run_pipeline(text: str, pdf_file, use_judge: bool, max_chunks: int, oauth_to
             "started_at": started_at,
             "duration_s": round(time.time() - time0, 1),
             "n_errors": len(pipeline.errors),
+            **usage,
         },
         ci_patterns=pipeline.ci_patterns,
     )
@@ -349,7 +341,7 @@ SCHEMA_MD = """
 | `environmental_impacts` | environmental impact of a case | `origin`, `type`, `amount`, `unit` |
 | `secondary_infrastructure_impacts` | cascading effect on another asset | `target_asset`, `target_group`, `target_sector` |
 | `judge_adaptations` | field changed by the LLM-as-a-judge | `field`, `old_value`, `new_value` |
-| `runs` | pipeline run | `extractor_model`, `judge_model`, `duration_s` |
+| `runs` | pipeline run | `extractor_model`, `judge_model`, `duration_s`, `input_tokens`, `output_tokens`, `est_cost_usd` |
 | `v_cases_flat` (view) | infrastructure case | same columns as the flat csv of the pipeline |
 
 `documents 1─n chunks 1─n infrastructure_cases 1─n {economic, societal, environmental, secondary_infrastructure}_impacts, judge_adaptations`
@@ -362,10 +354,12 @@ Extracts damaged **critical infrastructure** and their **cascading impacts** (ec
 other infrastructure) from a text or PDF about a natural hazard event, with two LLMs and a judge step.
 Code and documentation: [GitHub](https://github.com/SWN-group-at-TU-Berlin/CI-impacts-information-retrieval).
 
-**Costs:** the LLMs (`{s.LLM_EXTRACTOR_MODEL}`, judge `{s.JUDGE_MODEL}`) run on Hugging Face Inference Providers
-with **your** account after you sign in. Free accounts have a small monthly quota; when it is used up, requests
-fail until next month (nothing is billed). A short article uses roughly 10–20k tokens per chunk.
-"""
+**LLMs:** `{s.LLM_EXTRACTOR_MODEL}` (extractor) and `{s.JUDGE_MODEL}` (judge) on Hugging Face Inference Providers.
+""" + (
+    "**Access:** the LLM costs are paid by the Space owner, so only invited accounts can run the pipeline (sign in with Hugging Face). Everyone can look at the example database."
+    if PAYER == "owner"
+    else "**Costs:** the LLMs run on **your** Hugging Face account after you sign in (free accounts: small monthly quota)."
+)
 
 with gr.Blocks(title="CI impacts extraction") as demo:
     gr.Markdown(INTRO_MD)
@@ -381,7 +375,7 @@ with gr.Blocks(title="CI impacts extraction") as demo:
             with gr.Column(scale=2):
                 pdf_in = gr.File(label=f"…or upload a PDF (max. {MAX_PDF_PAGES} pages)", file_types=[".pdf"], type="filepath")
                 judge_in = gr.Checkbox(value=True, label="Run LLM-as-a-judge")
-                chunks_in = gr.Slider(1, MAX_CHUNKS, value=10, step=1, label="Max. chunks sent to the LLMs")
+                chunks_in = gr.Slider(1, MAX_CHUNKS, value=min(25, MAX_CHUNKS), step=1, label="Max. chunks sent to the LLMs")
                 run_btn = gr.Button("Run pipeline", variant="primary")
         log_out = gr.Markdown()
         records_out = gr.Dataframe(label="Extracted infrastructure cases", wrap=True)

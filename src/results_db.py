@@ -110,6 +110,9 @@ CREATE TABLE runs (
     started_at TEXT,
     duration_s REAL,
     n_errors INTEGER,
+    input_tokens INTEGER,         -- LLM tokens of the run (extractor + judge), NULL if not counted
+    output_tokens INTEGER,
+    est_cost_usd REAL,            -- estimated LLM cost from the provider prices, NULL if unknown
     note TEXT
 );
 CREATE VIEW v_cases_flat AS
@@ -190,7 +193,7 @@ def write_results_db(
     documents: metadata per document {citation_id, title, source_type, language, n_chunks}, default: from df_records
     chunks: all chunks {citation_id, chunk_id, text, ner_entities, passed_ner, is_infrastructure_case (optional)}, also those
         without records, default: from df_records
-    run: {extractor_model, judge_model, started_at, duration_s, n_errors, note}
+    run: {extractor_model, judge_model, started_at, duration_s, n_errors, input_tokens, output_tokens, est_cost_usd, note}
     ci_patterns: NER patterns (src.tools.ner.load_ci_patterns()) to group the secondary infrastructure assets, None: not grouped
     """
     path = Path(path)
@@ -290,9 +293,10 @@ def write_results_db(
                 )
 
         run = run or {}
+        run_columns = ["extractor_model", "judge_model", "started_at", "duration_s", "n_errors", "input_tokens", "output_tokens", "est_cost_usd", "note"]
         conn.execute(
-            "INSERT INTO runs (extractor_model, judge_model, started_at, duration_s, n_errors, note) VALUES (?, ?, ?, ?, ?, ?)",
-            (run.get("extractor_model"), run.get("judge_model"), run.get("started_at", now), run.get("duration_s"), run.get("n_errors"), run.get("note")),
+            f"INSERT INTO runs ({', '.join(run_columns)}) VALUES ({', '.join('?' * len(run_columns))})",
+            [run.get("started_at", now) if c == "started_at" else run.get(c) for c in run_columns],
         )
         conn.commit()
     finally:

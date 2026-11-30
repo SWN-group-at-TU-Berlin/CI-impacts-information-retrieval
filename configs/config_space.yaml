@@ -2,7 +2,8 @@
 # selected via the environment variable CI_IMPACTS_CONFIG=configs/config_space.yaml (set by hf_space/app.py)
 #
 # - The LLMs are not served on the Space itself but called via Hugging Face Inference Providers (OpenAI-compatible API).
-#   The API key is the Hugging Face token of the signed-in visitor (or the Space secret HF_TOKEN), see hf_space/README.md.
+#   The API key is the Space secret HF_TOKEN of the owner (PAYER=owner) or the token of the signed-in visitor (PAYER=visitor),
+#   see hf_space/README.md.
 # - To use your own vLLM servers instead, set the Space secrets LLM_EXTRACTOR_BASE_URL, JUDGE_BASE_URL and VLLM_API_KEY.
 # - The model names can be overwritten by the Space variables LLM_EXTRACTOR_MODEL and JUDGE_MODEL, e.g. if a model is
 #   not offered by any provider: check https://huggingface.co/models?inference_provider=all&other=conversational
@@ -18,7 +19,13 @@ SPACY_MODEL_PIPELINE: /tmp/ci_impacts/spacy_model_pipeline   # created on first 
 HF_CACHE_DIR: null
 
 # --- LLMs via Hugging Face Inference Providers ----------------------------------------------------------------------
+# The provider is pinned with the suffix ":<provider>" (otherwise the router picks one, results may vary between runs).
+# - LLM-extractor: the provider must enforce the forced tool call of the structured output (method="function_calling",
+#   as vLLM does). deepinfra does; coreweave does not (gpt-oss then answers in plain text and every structured output is None).
+# - Judge: plain JSON answer, no tool calls -> the cheapest provider (coreweave) works.
+# Check a provider before switching: python hf_space/check_providers.py <extractor provider> --judge-provider <judge provider>
+# Providers and prices: curl https://router.huggingface.co/v1/models
 LLM_EXTRACTOR_BASE_URL: https://router.huggingface.co/v1
 JUDGE_BASE_URL: https://router.huggingface.co/v1
-LLM_EXTRACTOR_MODEL: openai/gpt-oss-20b
-JUDGE_MODEL: google/gemma-4-31B-it
+LLM_EXTRACTOR_MODEL: openai/gpt-oss-20b:deepinfra
+JUDGE_MODEL: google/gemma-4-31B-it:coreweave

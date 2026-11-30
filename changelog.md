@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - Relational results database (SQLite) of the extracted records: `src/results_db.py`, example in `examples/example_results.sqlite`
   (illustrative records, built by `examples/build_example_db.py`)
 - Workflow `.github/workflows/deploy_space.yml` to deploy the web demo to the Space
+- Web demo paid by the Space owner (`PAYER=owner`, Space secret `HF_TOKEN`), runs limited to the accounts in `ALLOWED_USERS`;
+  providers pinned (extractor: deepinfra, judge: coreweave); tokens and estimated cost per run in the log and the `runs` table; provider check
+  `hf_space/check_providers.py`
 
 <!-- ### Added -->
 <!-- - Re-implement developed postgres database for document storage and RAG -->
