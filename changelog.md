@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - Web demo paid by the Space owner (`PAYER=owner`, Space secret `HF_TOKEN`), runs limited to the accounts in `ALLOWED_USERS`;
   providers pinned (extractor: deepinfra, judge: coreweave); tokens and estimated cost per run in the log and the `runs` table; provider check
   `hf_space/check_providers.py`
+- Web demo: example documents to try the pipeline (fictional example text, Koks et al. 2022 PDF from NHESS, link to Brown 2010)
 
 <!-- ### Added -->
 <!-- - Re-implement developed postgres database for document storage and RAG -->

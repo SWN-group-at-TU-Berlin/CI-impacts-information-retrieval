@@ -53,6 +53,23 @@ EXAMPLE_TEXT = (PROJECT_ROOT / "examples" / "example_input.txt").read_text()
 FEATURES_DOC = PROJECT_ROOT / "docs" / "extracted_features.md"
 HF_ROUTER = "router.huggingface.co"
 
+# example documents to try the pipeline: only openly licensed documents are downloaded (and cached), others are linked
+EXAMPLE_PDF_DIR = Path(s.PATH_DATA) / "example_pdfs"
+EXAMPLE_DOCS = {
+    "Example text (fictional flood report)": {"kind": "text"},
+    "Koks et al. 2022 – July 2021 floods, NHESS (PDF, 8 pages, CC BY 4.0)": {
+        "kind": "pdf",
+        "url": "https://nhess.copernicus.org/articles/22/3831/2022/nhess-22-3831-2022.pdf",
+        "filename": "Koks 2022 - Brief communication.pdf",  # "<authors> <year> - <title>" -> citation "Koks 2022"
+        "source": "Koks, E. E. et al.: Brief communication: Critical infrastructure impacts of the 2021 mid-July western European "
+        "flood event, Nat. Hazards Earth Syst. Sci., 22, 3831–3838, https://doi.org/10.5194/nhess-22-3831-2022, 2022 (CC BY 4.0)",
+    },
+    "Brown 2010 – UK winter 2010, The Independent (news article, link only)": {
+        "kind": "link",
+        "url": "https://www.independent.co.uk/news/uk/home-news/economy-feels-chill-as-uk-grinds-to-a-halt-2164827.html",
+    },
+}
+
 MAX_PDF_PAGES = int(os.getenv("MAX_PDF_PAGES", "15"))
 MAX_CHUNKS = int(os.getenv("MAX_CHUNKS", "30"))  # upper limit of the slider: chunks sent to the LLMs per run
 GPU_DURATION = int(os.getenv("GPU_DURATION", "120"))  # ZeroGPU: max. seconds of GPU time for document cleaning + NER per run
@@ -175,6 +192,34 @@ def text_to_document(text: str, name: str, output_dir: Path):
     paragraphs = [processor.clean_paragraph(p) for p in re.split(r"\n\s*\n", text) if p.strip()]
     paragraphs = [p for p in (processor.finalize_paragraph(p, language) for p in paragraphs if p) if p]
     return processor.save(name, paragraphs, ["Text"] * len(paragraphs)), language
+
+
+def load_example(choice: str):
+    """Fill the inputs with the selected example document: (text, pdf file, note)"""
+    example = EXAMPLE_DOCS[choice]
+    if example["kind"] == "text":
+        return EXAMPLE_TEXT, None, "Example text loaded (fictional, written for this demo). Click **Run pipeline**."
+    if example["kind"] == "link":
+        return (
+            gr.update(),
+            gr.update(),
+            f"This article is not included for copyright reasons. Open it at [{example['url']}]({example['url']}), save or print it as PDF and upload the PDF above.",
+        )
+    path = EXAMPLE_PDF_DIR / example["filename"]
+    if not path.exists():
+        import urllib.request
+
+        EXAMPLE_PDF_DIR.mkdir(parents=True, exist_ok=True)
+        try:
+            with urllib.request.urlopen(example["url"], timeout=60) as response:
+                data = response.read()
+            if not data.startswith(b"%PDF"):
+                raise ValueError("the download is not a PDF")
+            path.write_bytes(data)
+        except Exception as e:
+            gr.Warning(f"Cannot download the example PDF: {e}")
+            return gr.update(), gr.update(), f"Download failed, get the PDF from {example['url']} and upload it above."
+    return "", str(path), f"PDF loaded: {example['source']}. Click **Run pipeline**."
 
 
 def check_pdf(pdf_path: str) -> None:
@@ -387,7 +432,10 @@ with gr.Blocks(title="CI impacts extraction") as demo:
         with gr.Row():
             with gr.Column(scale=3):
                 text_in = gr.Textbox(label="Text (paragraphs separated by blank lines)", lines=12, placeholder="Paste a report or news article …")
-                example_btn = gr.Button("Load example text", size="sm")
+                with gr.Row():
+                    example_in = gr.Dropdown(list(EXAMPLE_DOCS), value=list(EXAMPLE_DOCS)[0], label="Try an example document", scale=4)
+                    example_btn = gr.Button("Load example", size="sm", scale=1)
+                example_note = gr.Markdown()
             with gr.Column(scale=2):
                 pdf_in = gr.File(label=f"…or upload a PDF (max. {MAX_PDF_PAGES} pages)", file_types=[".pdf"], type="filepath")
                 judge_in = gr.Checkbox(value=True, label="Run LLM-as-a-judge")
@@ -402,7 +450,7 @@ with gr.Blocks(title="CI impacts extraction") as demo:
             table_in = gr.Dropdown(label="Table", choices=[])
             table_out = gr.Dataframe(wrap=True)
 
-        example_btn.click(lambda: EXAMPLE_TEXT, outputs=text_in)
+        example_btn.click(load_example, inputs=example_in, outputs=[text_in, pdf_in, example_note])
         run_btn.click(
             run_pipeline,
             inputs=[text_in, pdf_in, judge_in, chunks_in],
@@ -413,7 +461,7 @@ with gr.Blocks(title="CI impacts extraction") as demo:
 
     with gr.Tab("Example database"):
         gr.Markdown(
-            "Output format of the pipeline for the example text (*Load example text*). The records of this example are "
+            "Output format of the pipeline for the example text (*Try an example document* → *Example text*). The records of this example are "
             "**illustrative** (hand-written in the format of the LLMs, see `examples/build_example_db.py`), not a real model output."
         )
         gr.Markdown(SCHEMA_MD)
@@ -428,4 +476,4 @@ with gr.Blocks(title="CI impacts extraction") as demo:
 
 
 if __name__ == "__main__":
-    demo.queue().launch()
+    demo.queue().launch(allowed_paths=[str(EXAMPLE_PDF_DIR)])
