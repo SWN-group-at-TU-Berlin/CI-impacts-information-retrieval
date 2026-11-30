@@ -70,6 +70,31 @@ def test_ci_extraction_extract_does_not_retry_length_limit():
     assert extraction.graph.calls == 1
 
 
+def raw_output(parsed=None, finish_reason="stop", content="", parsing_error=None):
+    raw = SimpleNamespace(content=content, response_metadata={"finish_reason": finish_reason}, usage_metadata={"output_tokens": 8192})
+    return {"raw": raw, "parsed": parsed, "parsing_error": parsing_error}
+
+
+def test_check_structured_output_records_empty_answers(capsys):
+    extraction = le.LlmExtract("m", "url", "key", llm=FakeLLM())
+    assert extraction.check_structured_output(raw_output(parsed="cases"), "InfrastructureCases") == "cases"
+    assert extraction.empty_answers == []
+
+    # provider ignores the forced tool call: plain-text answer -> None, recorded and logged
+    assert extraction.check_structured_output(raw_output(content="[InfrastructureCase(...)]"), "InfrastructureCases") is None
+    assert extraction.empty_answers == [{"schema": "InfrastructureCases", "finish_reason": "stop", "content": "[InfrastructureCase(...)]"}]
+    assert "empty structured answer for InfrastructureCases" in capsys.readouterr().out
+
+
+def test_check_structured_output_raises_length_and_parsing_errors():
+    extraction = le.LlmExtract("m", "url", "key", llm=FakeLLM())
+    with pytest.raises(le.LengthLimitError):
+        extraction.check_structured_output(raw_output(finish_reason="length"), "InfrastructureCases")
+    with pytest.raises(ValueError):
+        extraction.check_structured_output(raw_output(parsing_error=ValueError("bad json")), "InfrastructureCases")
+    assert extraction.empty_answers == []
+
+
 def test_ci_extraction_extract_requires_compiled_graph():
     with pytest.raises(AssertionError):
         le.LlmExtract("m", "url", "key", llm=FakeLLM()).extract("text")

@@ -275,8 +275,10 @@ def run_pipeline(
     for i, chunk in enumerate(to_llm):
         log.append(f"- Chunk {i + 1}/{len(to_llm)}: {', '.join(chunk['ner_entities'][:5])} …")
         yield update(pd.concat(records, ignore_index=True)[[c for c in RESULT_COLUMNS if c in records[0]]] if records else None)
-        n_errors = len(pipeline.errors)
+        n_errors, n_empty = len(pipeline.errors), len(llm_extract.empty_answers)
         df = pipeline.extract_chunk(chunk["text"], citation, chunk["chunk_id"])
+        empty = llm_extract.empty_answers[n_empty:]
+        empty_note = f" (⚠ {len(empty)} empty structured answer(s): {', '.join(sorted({e['schema'] for e in empty}))})" if empty else ""
         if len(pipeline.errors) > n_errors:
             error = pipeline.errors[-1]["error"]
             log[-1] = log[-1].removesuffix(" …") + f" → ⚠ **LLM error:** `{error[:400]}`"
@@ -287,9 +289,19 @@ def run_pipeline(
                 break
         elif df is not None:
             records.append(df)
-            log[-1] = log[-1].removesuffix(" …") + f" → {len(df)} record(s)"
+            log[-1] = log[-1].removesuffix(" …") + f" → {len(df)} record(s)" + empty_note
         else:
-            log[-1] = log[-1].removesuffix(" …") + " → no CI impacts"
+            log[-1] = log[-1].removesuffix(" …") + " → no CI impacts" + empty_note
+    if llm_extract.empty_answers:
+        hint = (
+            f"{len(llm_extract.empty_answers)} structured answer(s) of the LLM-extractor came back empty: the model answered in "
+            f"plain text instead of calling the output tool, so these parts were not extracted. If this happens for most chunks, "
+            f"the provider of {s.LLM_EXTRACTOR_MODEL} does not enforce forced tool calls: switch the provider (LLM_EXTRACTOR_MODEL) "
+            f"after checking it with hf_space/check_providers.py."
+        )
+        log.append(f"- ⚠ **Warning:** {hint}")
+        if not records:
+            gr.Warning(hint)
     if not to_llm:
         log.append("- ⚠ No chunk mentions an infrastructure asset (NER pre-filter), so nothing was sent to the LLMs.")
 

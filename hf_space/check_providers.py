@@ -62,6 +62,10 @@ def check(provider: str, judge_provider: str, token: str) -> bool:
     print(f"  duration {duration:.0f} s, {usage['input_tokens']:,} input + {usage['output_tokens']:,} output tokens, estimated cost {cost}")
     for error in pipeline.errors:
         print(f"  ! extractor error: {error['error'][:500]}")
+    if llm_extract.empty_answers:
+        print(f"  ! {len(llm_extract.empty_answers)} empty structured answer(s) of the extractor (provider does not enforce forced tool calls?):")
+        for empty in llm_extract.empty_answers[:3]:
+            print(f"    {empty['schema']}: {empty['content'][:150]!r}")
     if llm_judge.last_error:
         print(f"  ! judge error: {str(llm_judge.last_error)[:500]}")
 
@@ -70,7 +74,7 @@ def check(provider: str, judge_provider: str, token: str) -> bool:
         return False
     print(df[["infrastructure_type", "location", "damage", "societal_impact_type", "judge_verdict"]].to_string(index=False))
     verdicts = df["judge_verdict"].value_counts().to_dict()
-    ok = not pipeline.errors and verdicts.get("not_judged", 0) < len(df)
+    ok = not pipeline.errors and not llm_extract.empty_answers and verdicts.get("not_judged", 0) < len(df)
     print(f"  -> {'OK' if ok else 'PROBLEM'}: {len(df)} records, judge verdicts {verdicts}")
     return ok
 

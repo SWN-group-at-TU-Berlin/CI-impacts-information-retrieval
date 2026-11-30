@@ -66,26 +66,45 @@ class LlmExtract:
         # bind tool(s) to the graph node(s) which have to call the NER tool first
         self.llm_tool = self.llm.bind_tools(self.tools, tool_choice="any", parallel_tool_calls=False) if self.tools else None
         self.graph = None
+        # structured answers that came back empty (no tool call), see check_structured_output
+        self.empty_answers: list[dict] = []
+
+    def check_structured_output(self, output: dict, schema_name: str):
+        """Parsed structured answer (output of with_structured_output(include_raw=True)) or None.
+        - max_tokens reached -> LengthLimitError: with method="function_calling" langchain returns None instead of raising
+          openai.LengthFinishReasonError, which would make the `while result is None` retries loop on the same overrun.
+        - parsing error -> raised, as with include_raw=False.
+        - no tool call at all -> None (the graph nodes treat it as "nothing found" or retry), but recorded in
+          self.empty_answers and logged: if this happens for (nearly) every call, the server/provider does not enforce
+          the forced tool call and the model answers in plain text, so nothing is extracted (e.g. gpt-oss on coreweave).
+        """
+        raw = output["raw"]
+        finish_reason = raw.response_metadata.get("finish_reason")
+        if output["parsed"] is None and finish_reason == "length":
+            usage = raw.usage_metadata or {}
+            raise LengthLimitError(
+                f"{schema_name}: max_tokens reached ({usage.get('output_tokens')} output tokens) "
+                "before the structured answer. Increase max_tokens or lower reasoning_effort of llm."
+            )
+        if output["parsing_error"] is not None:
+            raise output["parsing_error"]  # keep the behaviour of include_raw=False
+        if output["parsed"] is None:
+            content = str(raw.content or "").strip().replace("\n", " ")[:200]
+            self.empty_answers.append({"schema": schema_name, "finish_reason": finish_reason, "content": content})
+            print(
+                f"! WARNING LLM-extractor: empty structured answer for {schema_name} (finish_reason={finish_reason}, no tool call). "
+                f"Plain-text answer instead: {content!r}. If this happens for every chunk, the server/provider does not enforce "
+                "the forced tool call."
+            )
+        return output["parsed"]
 
     def structured(self, schema):
-        """llm.with_structured_output via tool calling, raising LengthLimitError when max_tokens is reached.
-        With method="function_calling" langchain returns None instead of raising openai.LengthFinishReasonError,
-        which would make the `while result is None` retries loop on the same (deterministic) overrun.
-        """
+        """llm.with_structured_output via tool calling, checked by check_structured_output"""
         from langchain_core.runnables import RunnableLambda
 
-        def _parse(output):
-            if output["parsed"] is None and output["raw"].response_metadata.get("finish_reason") == "length":
-                usage = output["raw"].usage_metadata or {}
-                raise LengthLimitError(
-                    f"{schema.__name__}: max_tokens reached ({usage.get('output_tokens')} output tokens) "
-                    "before the structured answer. Increase max_tokens or lower reasoning_effort of llm."
-                )
-            if output["parsing_error"] is not None:
-                raise output["parsing_error"]  # keep the behaviour of include_raw=False
-            return output["parsed"]
-
-        return self.llm.with_structured_output(schema, method="function_calling", include_raw=True) | RunnableLambda(_parse)
+        return self.llm.with_structured_output(schema, method="function_calling", include_raw=True) | RunnableLambda(
+            lambda output: self.check_structured_output(output, schema.__name__)
+        )
 
     def compile(self, builder):
         """Compile the LangGraph workflow (StateGraph builder) which is run by .extract()"""
