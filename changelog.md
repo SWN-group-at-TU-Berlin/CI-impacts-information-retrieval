@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   providers pinned (extractor: deepinfra, judge: coreweave); tokens and estimated cost per run in the log and the `runs` table; provider check
   `hf_space/check_providers.py`
 - Web demo: max. chunks per run set only by the Space variable `MAX_CHUNKS` (default 40, no slider), warning in the log when the limit is reached
+- Web demo: open an uploaded results file (.sqlite, or .csv of the pipeline) in "Browse the results database"; result download fields are download-only
 - Web demo: example documents to try the pipeline (fictional example text, Koks et al. 2022 PDF from NHESS, link to Brown 2010)
 
 <!-- ### Added -->

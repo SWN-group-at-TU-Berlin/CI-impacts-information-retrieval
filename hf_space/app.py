@@ -287,7 +287,7 @@ def run_pipeline(
 
     def update(df=None, db=None, csv=None):
         tables = gr.update(choices=rdb.list_tables(db), value="v_cases_flat") if db else gr.update()
-        return "\n".join(log), df, db, csv, tables
+        return "\n".join(log), df, db, csv, tables, db if db else gr.update()
 
     if not (text and text.strip()) and pdf_file is None:
         raise gr.Error("Paste a text or upload a PDF.")
@@ -390,6 +390,37 @@ def show_table(db_path, table):
     return rdb.read_table(db_path, table)
 
 
+def open_results_file(path: str | None):
+    """Uploaded results file -> (database path for the browser, table dropdown, table, note).
+    .sqlite/.db: results database of this app (src/results_db.py); .csv: flat table of the pipeline
+    (llm_chain_judge_<citation>.csv of this app or of the HPC pipeline), converted to a results database.
+    """
+    if not path:
+        return gr.update(), gr.update(), gr.update(), ""
+    path = Path(path)
+    try:
+        if path.suffix.lower() == ".csv":
+            df = pd.read_csv(path)
+            missing = {"citation_id", "chunk_id", "infrastructure_type"} - set(df.columns)
+            if missing:
+                raise ValueError(f"not a results table of the pipeline, columns missing: {', '.join(sorted(missing))}")
+            if "chunk_text" not in df.columns:
+                df["chunk_text"] = None
+            db_path = rdb.write_results_db(df, Path(tempfile.mkdtemp(prefix="ci_impacts_upload_")) / f"{path.stem}.sqlite")
+            note = f"`{path.name}`: {len(df)} records, converted to a results database."
+        else:
+            db_path = path
+            tables = rdb.list_tables(db_path)
+            if "infrastructure_cases" not in tables:
+                raise ValueError("not a results database of this app (table infrastructure_cases missing)")
+            note = f"`{path.name}`: results database opened."
+        tables = rdb.list_tables(db_path)
+        table = "v_cases_flat" if "v_cases_flat" in tables else tables[0]
+        return str(db_path), gr.update(choices=tables, value=table), rdb.read_table(db_path, table), note
+    except Exception as e:
+        raise gr.Error(f"Cannot open {path.name}: {e}") from e
+
+
 # --- UI ------------------------------------------------------------------------------------------------------------
 
 SCHEMA_MD = """
@@ -448,9 +479,13 @@ with gr.Blocks(title="CI impacts extraction") as demo:
         log_out = gr.Markdown()
         records_out = gr.Dataframe(label="Extracted infrastructure cases", wrap=True)
         with gr.Row():
-            db_out = gr.File(label="Results database (.sqlite)")
-            csv_out = gr.File(label="Flat table (.csv)")
+            db_out = gr.File(label="Results database (.sqlite)", interactive=False)
+            csv_out = gr.File(label="Flat table (.csv)", interactive=False)
         with gr.Accordion("Browse the results database", open=False):
+            gr.Markdown("Shows the results of the last run, or of a results file you open here (`.sqlite` or `.csv` of this app or of the pipeline).")
+            upload_in = gr.File(label="Open a results file (.sqlite or .csv)", file_types=[".sqlite", ".db", ".csv"], type="filepath")
+            upload_note = gr.Markdown()
+            browse_db = gr.State()  # path of the database shown in the browser
             table_in = gr.Dropdown(label="Table", choices=[])
             table_out = gr.Dataframe(wrap=True)
 
@@ -458,10 +493,11 @@ with gr.Blocks(title="CI impacts extraction") as demo:
         run_btn.click(
             run_pipeline,
             inputs=[text_in, pdf_in, judge_in],
-            outputs=[log_out, records_out, db_out, csv_out, table_in],
+            outputs=[log_out, records_out, db_out, csv_out, table_in, browse_db],
             concurrency_limit=1,  # the LangGraph workflow holds the LLM-extractor in a module global (src/models/graph.py)
         )
-        table_in.change(show_table, inputs=[db_out, table_in], outputs=table_out)
+        table_in.change(show_table, inputs=[browse_db, table_in], outputs=table_out)
+        upload_in.upload(open_results_file, inputs=upload_in, outputs=[browse_db, table_in, table_out, upload_note])
 
     with gr.Tab("Example database"):
         gr.Markdown(
