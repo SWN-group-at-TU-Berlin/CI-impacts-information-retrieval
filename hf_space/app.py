@@ -235,8 +235,9 @@ def pdf_to_document(pdf_path: str, output_dir: Path):
     import src.document_cleaning as dc
 
     stem = Path(pdf_path).stem
-    # the citation is taken from the file name "<authors> <year> - <title>", see dc.extract_citation_info
-    if not re.search(r"\d{4}", stem):
+    # the citation is taken from the file name "<authors> <year> - <title>", see dc.extract_citation_info;
+    # other names (e.g. "nhess-22-3831-2022", where "3831" would be taken as year) get the prefix "Upload <year> - "
+    if not re.match(r"^\D+ (19|20)\d{2} - ", stem):
         stem = f"Upload {date.today().year} - {stem}"
     filepath = output_dir / f"{stem}.pdf"
     shutil.copy(pdf_path, filepath)

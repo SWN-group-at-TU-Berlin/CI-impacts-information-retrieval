@@ -423,6 +423,7 @@ def get_lemmatizer():
     if _lemmatizer is None:
         from nltk.stem import WordNetLemmatizer
 
+        nltk.download("wordnet")  # needed by the lemmatizer, not part of a fresh environment (e.g. Hugging Face Space)
         _lemmatizer = WordNetLemmatizer()
     return _lemmatizer
 
