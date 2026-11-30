@@ -17,9 +17,14 @@ hf_oauth_scopes:
 
 # CI impacts extraction – web demo
 
-Paste a text or upload a PDF about a natural hazard event. The pipeline extracts the damaged critical infrastructure
-and its cascading impacts. Results come as a small SQLite database and as a csv.
+Paste a text or upload a PDF about a natural hazard event.
+The pipeline extracts the damaged critical infrastructure and its cascading impacts. Results come as a small SQLite database and as a csv.
 Source code and documentation: https://github.com/SWN-group-at-TU-Berlin/CI-impacts-information-retrieval
+
+**LLMs:** two small-sized LLMs are used: one extracts the information (**extractor**, gpt-oss-20b), the other verifies
+and, if needed, adapts each extracted record against the text (**judge**, gemma-4-31B-it).
+
+**Access:** running the pipeline is limited to registered accounts. To get access, send an email with your Hugging Face username to [anna.buch@tu-berlin.de](mailto:anna.buch@tu-berlin.de). Everyone can look at the example database.
 
 This file is the README of the **Space repository**. It is copied there by `.github/workflows/deploy_space.yml`.
 

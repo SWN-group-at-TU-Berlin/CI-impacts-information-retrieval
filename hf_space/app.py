@@ -363,12 +363,16 @@ INTRO_MD = f"""
 # Critical infrastructure impacts from text
 
 Extracts damaged **critical infrastructure** and their **cascading impacts** (economic, societal, environmental,
-other infrastructure) from a text or PDF about a natural hazard event, with two LLMs and a judge step.
+other infrastructure) from a text or PDF about a natural hazard event.
 Code and documentation: [GitHub](https://github.com/SWN-group-at-TU-Berlin/CI-impacts-information-retrieval).
 
-**LLMs:** `{s.LLM_EXTRACTOR_MODEL}` (extractor) and `{s.JUDGE_MODEL}` (judge) on Hugging Face Inference Providers.
+**LLMs:** two small-sized LLMs are used: one extracts the information (**extractor**, `{s.LLM_EXTRACTOR_MODEL}`),
+the other verifies and, if needed, adapts each extracted record against the text (**judge**, `{s.JUDGE_MODEL}`).
+
 """ + (
-    "**Access:** the LLM costs are paid by the Space owner, so only invited accounts can run the pipeline (sign in with Hugging Face). Everyone can look at the example database."
+    "**Access:** running the pipeline is limited to registered accounts. To get access, send an email with your "
+    "Hugging Face username to [anna.buch@tu-berlin.de](mailto:anna.buch@tu-berlin.de), then sign in with Hugging Face. "
+    "Everyone can look at the example database."
     if PAYER == "owner"
     else "**Costs:** the LLMs run on **your** Hugging Face account after you sign in (free accounts: small monthly quota)."
 )
