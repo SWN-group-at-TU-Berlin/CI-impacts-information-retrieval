@@ -71,7 +71,7 @@ EXAMPLE_DOCS = {
 }
 
 MAX_PDF_PAGES = int(os.getenv("MAX_PDF_PAGES", "15"))
-MAX_CHUNKS = int(os.getenv("MAX_CHUNKS", "30"))  # upper limit of the slider: chunks sent to the LLMs per run
+MAX_CHUNKS = int(os.getenv("MAX_CHUNKS", "40"))  # max. chunks sent to the LLMs per run (cost/time limit), set by the Space owner
 GPU_DURATION = int(os.getenv("GPU_DURATION", "120"))  # ZeroGPU: max. seconds of GPU time for document cleaning + NER per run
 ON_SPACE = "SPACE_ID" in os.environ
 # who pays the LLM calls: "owner" -> Space secret HF_TOKEN, "visitor" -> token of the signed-in visitor
@@ -277,7 +277,6 @@ def run_pipeline(
     text: str,
     pdf_file,
     use_judge: bool,
-    max_chunks: int,
     oauth_token: gr.OAuthToken | None = None,
     profile: gr.OAuthProfile | None = None,
 ):
@@ -309,8 +308,14 @@ def run_pipeline(
     name, citation, language, source_type = prepared["name"], prepared["citation"], prepared["language"], prepared["source_type"]
     chunks, chunk_meta = [c["text"] for c in prepared["chunks"]], prepared["chunks"]
     log.append(f"- Document `{citation}`, language `{language}`" + (" (translated to English)" if language != "en" else ""))
-    to_llm = [c for c in chunk_meta if c["passed_ner"]][: int(max_chunks)]
-    log.append(f"- {len(chunks)} chunks, {sum(c['passed_ner'] for c in chunk_meta)} mention infrastructure, {len(to_llm)} are sent to the LLMs")
+    passed_ner = [c for c in chunk_meta if c["passed_ner"]]
+    to_llm = passed_ner[:MAX_CHUNKS]
+    log.append(f"- {len(chunks)} chunks, {len(passed_ner)} mention infrastructure, {len(to_llm)} are sent to the LLMs")
+    if len(to_llm) < len(passed_ner):
+        log.append(
+            f"- ⚠ **Only the first {MAX_CHUNKS} of {len(passed_ner)} chunks are processed** (limit per run), "
+            "the rest of the document is not extracted. Split the document to process all of it."
+        )
     yield update()
 
     # 4. LLM-extractor -> postprocessing -> LLM-as-a-judge, per chunk
@@ -347,7 +352,7 @@ def run_pipeline(
         log.append(f"- ⚠ **Warning:** {hint}")
         if not records:
             gr.Warning(hint)
-    if not to_llm:
+    if not passed_ner:
         log.append("- ⚠ No chunk mentions an infrastructure asset (NER pre-filter), so nothing was sent to the LLMs.")
 
     usage = llm_backend.run_usage(usages)
@@ -439,7 +444,6 @@ with gr.Blocks(title="CI impacts extraction") as demo:
             with gr.Column(scale=2):
                 pdf_in = gr.File(label=f"…or upload a PDF (max. {MAX_PDF_PAGES} pages)", file_types=[".pdf"], type="filepath")
                 judge_in = gr.Checkbox(value=True, label="Run LLM-as-a-judge")
-                chunks_in = gr.Slider(1, MAX_CHUNKS, value=min(25, MAX_CHUNKS), step=1, label="Max. chunks sent to the LLMs")
                 run_btn = gr.Button("Run pipeline", variant="primary")
         log_out = gr.Markdown()
         records_out = gr.Dataframe(label="Extracted infrastructure cases", wrap=True)
@@ -453,7 +457,7 @@ with gr.Blocks(title="CI impacts extraction") as demo:
         example_btn.click(load_example, inputs=example_in, outputs=[text_in, pdf_in, example_note])
         run_btn.click(
             run_pipeline,
-            inputs=[text_in, pdf_in, judge_in, chunks_in],
+            inputs=[text_in, pdf_in, judge_in],
             outputs=[log_out, records_out, db_out, csv_out, table_in],
             concurrency_limit=1,  # the LangGraph workflow holds the LLM-extractor in a module global (src/models/graph.py)
         )

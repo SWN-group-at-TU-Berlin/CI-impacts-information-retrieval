@@ -55,7 +55,7 @@ Actual usage: https://huggingface.co/settings/billing. About $0.02–0.04 per 10
 | `LLM_EXTRACTOR_MODEL` | variable | `openai/gpt-oss-20b:deepinfra` | model and provider of the LLM-extractor |
 | `JUDGE_MODEL` | variable | `google/gemma-4-31B-it:coreweave` | model and provider of the LLM-as-a-judge |
 | `LLM_EXTRACTOR_BASE_URL`, `JUDGE_BASE_URL`, `VLLM_API_KEY` | secrets | HF router | own vLLM servers instead of Inference Providers (always paid by the owner) |
-| `MAX_PDF_PAGES`, `MAX_CHUNKS` | variables | `15`, `30` | limits per run |
+| `MAX_PDF_PAGES`, `MAX_CHUNKS` | variables | `15`, `40` | limits per run: max. PDF pages, max. chunks sent to the LLMs (no setting for users; if reached, the log says how many chunks were skipped) |
 | `GPU_DURATION` | variable | `120` | ZeroGPU: max. seconds of GPU time per run for document cleaning, translation and NER |
 
 Changing a variable restarts the Space, no new deploy needed. Before switching the provider, check it with
