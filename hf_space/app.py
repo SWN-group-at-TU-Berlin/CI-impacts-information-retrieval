@@ -53,7 +53,7 @@ EXAMPLE_TEXT = (PROJECT_ROOT / "examples" / "example_input.txt").read_text()
 FEATURES_DOC = PROJECT_ROOT / "docs" / "extracted_features.md"
 HF_ROUTER = "router.huggingface.co"
 
-# example documents to try the pipeline: only openly licensed documents are downloaded (and cached), others are linked
+# example documents to try the pipeline: the openly licensed PDF is downloaded on request and cached
 EXAMPLE_PDF_DIR = Path(s.PATH_DATA) / "example_pdfs"
 EXAMPLE_DOCS = {
     "Example text (fictional flood report)": {"kind": "text"},
@@ -63,10 +63,6 @@ EXAMPLE_DOCS = {
         "filename": "Koks 2022 - Brief communication.pdf",  # "<authors> <year> - <title>" -> citation "Koks 2022"
         "source": "Koks, E. E. et al.: Brief communication: Critical infrastructure impacts of the 2021 mid-July western European "
         "flood event, Nat. Hazards Earth Syst. Sci., 22, 3831–3838, https://doi.org/10.5194/nhess-22-3831-2022, 2022 (CC BY 4.0)",
-    },
-    "Brown 2010 – UK winter 2010, The Independent (news article, link only)": {
-        "kind": "link",
-        "url": "https://www.independent.co.uk/news/uk/home-news/economy-feels-chill-as-uk-grinds-to-a-halt-2164827.html",
     },
 }
 
@@ -199,12 +195,6 @@ def load_example(choice: str):
     example = EXAMPLE_DOCS[choice]
     if example["kind"] == "text":
         return EXAMPLE_TEXT, None, "Example text loaded (fictional, written for this demo). Click **Run pipeline**."
-    if example["kind"] == "link":
-        return (
-            gr.update(),
-            gr.update(),
-            f"This article is not included for copyright reasons. Open it at [{example['url']}]({example['url']}), save or print it as PDF and upload the PDF above.",
-        )
     path = EXAMPLE_PDF_DIR / example["filename"]
     if not path.exists():
         import urllib.request

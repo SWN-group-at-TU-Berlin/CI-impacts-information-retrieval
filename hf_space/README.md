@@ -26,9 +26,8 @@ and, if needed, adapts each extracted record against the text (**judge**, gemma-
 
 **Access:** running the pipeline is limited to registered accounts. To get access, send an email with your Hugging Face username to [anna.buch@tu-berlin.de](mailto:anna.buch@tu-berlin.de). Everyone can look at the example database.
 
-**Examples to try:** a short fictional flood report, the paper of Koks et al. (2022) on the July 2021 floods
-([NHESS](https://doi.org/10.5194/nhess-22-3831-2022), CC BY 4.0, downloaded on request), and a link to a news article
-of The Independent (Brown 2010, not included for copyright reasons: save it as PDF and upload it).
+**Examples to try:** a short fictional flood report and the paper of Koks et al. (2022) on the July 2021 floods
+([NHESS](https://doi.org/10.5194/nhess-22-3831-2022), CC BY 4.0, downloaded on request).
 
 This file is the README of the **Space repository**. It is copied there by `.github/workflows/deploy_space.yml`.
 
