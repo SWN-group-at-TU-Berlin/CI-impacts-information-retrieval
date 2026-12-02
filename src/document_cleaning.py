@@ -408,21 +408,34 @@ _lemmatizer = None
 _stemmer = None
 
 
+def ensure_nltk_resource(name: str, category: str = "corpora") -> None:
+    """Download the NLTK resource (e.g. "wordnet") if it is not installed yet, e.g. in a fresh environment
+    (Hugging Face Space, new venv). Installed resources are not downloaded again (no internet needed, e.g. HPC compute nodes).
+    """
+    try:
+        nltk.data.find(f"{category}/{name}")
+    except LookupError:
+        logger.info(f"Downloading NLTK resource '{name}'")
+        if not nltk.download(name, quiet=True):
+            raise LookupError(f"NLTK resource '{name}' is not installed and cannot be downloaded (no internet?): run nltk.download('{name}')")
+
+
 def get_words_list():
     """Lazily load and cache the NLTK english words list."""
     global _words_list
     if _words_list is None:
-        nltk.download("words")
+        ensure_nltk_resource("words")
         _words_list = set(nltk.corpus.words.words())
     return _words_list
 
 
 def get_lemmatizer():
-    """Lazily load and cache the WordNetLemmatizer."""
+    """Lazily load and cache the WordNetLemmatizer (needs the NLTK resource "wordnet")."""
     global _lemmatizer
     if _lemmatizer is None:
         from nltk.stem import WordNetLemmatizer
 
+        ensure_nltk_resource("wordnet")
         _lemmatizer = WordNetLemmatizer()
     return _lemmatizer
 

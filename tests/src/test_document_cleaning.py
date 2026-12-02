@@ -130,3 +130,35 @@ def test_doc_processing_html_requires_meta_columns(tmp_path):
     pd.DataFrame({"Title": ["x"]}).to_csv(meta_filepath, index=False)
     with TestCase().assertRaises(AssertionError):
         dc.HtmlProcess(meta_filepath, output_dir=tmp_path)
+
+
+def test_ensure_nltk_resource_downloads_only_missing_resources(monkeypatch):
+    installed, downloads = {"corpora/words"}, []
+
+    def find(resource):
+        if resource not in installed:
+            raise LookupError(resource)
+
+    def download(name, quiet=False):
+        downloads.append(name)
+        installed.add(f"corpora/{name}")
+        return True
+
+    monkeypatch.setattr(dc.nltk.data, "find", find)
+    monkeypatch.setattr(dc.nltk, "download", download)
+    dc.ensure_nltk_resource("words")
+    dc.ensure_nltk_resource("wordnet")
+    dc.ensure_nltk_resource("wordnet")
+    assert downloads == ["wordnet"]  # installed resources are not downloaded (again)
+
+    monkeypatch.setattr(dc.nltk, "download", lambda name, quiet=False: False)  # no internet
+    with pytest.raises(LookupError, match="cannot be downloaded"):
+        dc.ensure_nltk_resource("stopwords")
+
+
+def test_get_lemmatizer_ensures_wordnet(monkeypatch):
+    requested = []
+    monkeypatch.setattr(dc, "_lemmatizer", None)
+    monkeypatch.setattr(dc, "ensure_nltk_resource", lambda name, category="corpora": requested.append(name))
+    dc.get_lemmatizer()
+    assert requested == ["wordnet"]
