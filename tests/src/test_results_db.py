@@ -101,6 +101,7 @@ def test_flat_view_matches_records(tmp_path, records):
     assert len(df_flat) == len(records)
     assert df_flat["infrastructure_type"].tolist() == records["infrastructure_type"].tolist()
     assert df_flat.loc[1, "economic_impact_amount"] == "€5 million, €2 million"
+    assert df_flat["chunk_text"].tolist() == records["chunk_text"].tolist()  # source passage of each record
 
 
 def test_write_results_db_empty(tmp_path):

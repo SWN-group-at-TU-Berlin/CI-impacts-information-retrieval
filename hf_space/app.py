@@ -99,6 +99,7 @@ RESULT_COLUMNS = [
     "environmental_impact_type",
     "secondary_infrastructure_asset",
     "judge_verdict",
+    "chunk_text",  # text passage the record was extracted from
 ]
 
 

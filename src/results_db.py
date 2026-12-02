@@ -124,7 +124,7 @@ SELECT d.citation_id, ch.chunk_no AS chunk_id, c.infrastructure_type, c.infrastr
        (SELECT group_concat(amount, ', ') FROM societal_impacts s WHERE s.case_id = c.case_id) AS societal_impact_amount,
        (SELECT group_concat(type, ', ') FROM environmental_impacts v WHERE v.case_id = c.case_id) AS environmental_impact_type,
        (SELECT group_concat(target_asset, ', ') FROM secondary_infrastructure_impacts x WHERE x.case_id = c.case_id) AS secondary_infrastructure_asset,
-       c.judge_verdict, c.judge_reason
+       c.judge_verdict, c.judge_reason, ch.text AS chunk_text
 FROM infrastructure_cases c
 JOIN chunks ch ON ch.chunk_pk = c.chunk_pk
 JOIN documents d ON d.doc_id = ch.doc_id;
