@@ -102,6 +102,20 @@ RESULT_COLUMNS = [
     "chunk_text",  # text passage the record was extracted from
 ]
 
+# Column widths of the result tables: fixed widths make the table wider than the page, so it scrolls horizontally
+# instead of squeezing every column; long text columns get more space to stay readable
+COLUMN_WIDTH = 170  # px
+WIDE_COLUMN_WIDTHS = {"chunk_text": 650, "text": 650, "judge_reason": 350, "judge_evidence": 350, "assets_org": 350}
+
+
+def table(df: pd.DataFrame | None, **kwargs):
+    """Result table (gr.Dataframe) with column widths fitting its columns, as layout component or as output value
+    of an event (None clears the table). kwargs: further gr.Dataframe arguments
+    """
+    if df is None:
+        return None
+    return gr.Dataframe(value=df, column_widths=[f"{WIDE_COLUMN_WIDTHS.get(c, COLUMN_WIDTH)}px" for c in df.columns], **kwargs)
+
 
 # --- Models, loaded once on first use ------------------------------------------------------------------------------
 
@@ -279,7 +293,7 @@ def run_pipeline(
 
     def update(df=None, db=None, csv=None):
         tables = gr.update(choices=rdb.list_tables(db), value="v_cases_flat") if db else gr.update()
-        return "\n".join(log), df, db, csv, tables, db if db else gr.update()
+        return "\n".join(log), table(df), db, csv, tables, db if db else gr.update()
 
     if not (text and text.strip()) and pdf_file is None:
         raise gr.Error("Paste a text or upload a PDF.")
@@ -376,10 +390,10 @@ def run_pipeline(
     yield update(df_show, str(db_path), str(csv_path))
 
 
-def show_table(db_path, table):
-    if not db_path or not table:
+def show_table(db_path, table_name):
+    if not db_path or not table_name:
         return None
-    return rdb.read_table(db_path, table)
+    return table(rdb.read_table(db_path, table_name))
 
 
 def open_results_file(path: str | None):
@@ -407,8 +421,8 @@ def open_results_file(path: str | None):
                 raise ValueError("not a results database of this app (table infrastructure_cases missing)")
             note = f"`{path.name}`: results database opened."
         tables = rdb.list_tables(db_path)
-        table = "v_cases_flat" if "v_cases_flat" in tables else tables[0]
-        return str(db_path), gr.update(choices=tables, value=table), rdb.read_table(db_path, table), note
+        table_name = "v_cases_flat" if "v_cases_flat" in tables else tables[0]
+        return str(db_path), gr.update(choices=tables, value=table_name), table(rdb.read_table(db_path, table_name)), note
     except Exception as e:
         raise gr.Error(f"Cannot open {path.name}: {e}") from e
 
@@ -499,7 +513,7 @@ with gr.Blocks(title="CI impacts extraction") as demo:
         gr.Markdown(SCHEMA_MD)
         example_db = gr.State(str(EXAMPLE_DB))
         example_table_in = gr.Dropdown(label="Table", choices=rdb.list_tables(EXAMPLE_DB), value="v_cases_flat")
-        example_table_out = gr.Dataframe(value=rdb.read_table(EXAMPLE_DB, "v_cases_flat"), wrap=True)
+        example_table_out = table(rdb.read_table(EXAMPLE_DB, "v_cases_flat"), wrap=True)
         gr.File(value=str(EXAMPLE_DB), label="Download example database")
         example_table_in.change(show_table, inputs=[example_db, example_table_in], outputs=example_table_out)
 
