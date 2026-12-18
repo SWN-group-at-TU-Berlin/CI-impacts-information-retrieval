@@ -20,10 +20,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 
 ## [0.3.0] - 2026-12-19
-Installation on macOS/Windows (#40), developer dependency group, removal of unused dependencies
+Installation on macOS/Windows ([#40](https://github.com/SWN-group-at-TU-Berlin/CI-impacts-information-retrieval/issues/40)), venv settings for developer group, removal of unused packages
 
 ### Fixed
-- Installation on macOS and Windows failed because of `flash-attn` (prebuilt wheel only for Linux x86_64) ([#40](https://github.com/SWN-group-at-TU-Berlin/CI-impacts-information-retrieval/issues/40))
+- Installation on macOS and Windows failed because of `flash-attn` (prebuilt wheel only for Linux x86_64)
 - `LookupError` for the NLTK resource `wordnet` when processing PDFs (hyphenated words): it is downloaded when missing
 - `supports_flash_attention()` returns False instead of a CUDA error when flash-attn or a CUDA GPU is missing
 
