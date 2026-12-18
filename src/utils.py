@@ -1,4 +1,5 @@
 import gc
+import importlib.util
 
 import numpy as np
 import torch
@@ -59,9 +60,11 @@ class EmbeddingModel:
 
 def supports_flash_attention(device_id):
     """
-    Check if GPU supports FlashAttention
+    Check if FlashAttention can be used, only supported for machines with Linux x86_64 + CUDA.
     See, GPU checks for flash.attn, https://github.com/Dao-AILab/flash-attention/blob/197f2083a2f0953af9319cf4ce32d0bf2aae4bd8/csrc/flash_attn/flash_api.cpp#L303:
     """
+    if importlib.util.find_spec("flash_attn") is None or not torch.cuda.is_available():
+        return False
     major, minor = torch.cuda.get_device_capability(device_id)
 
     # Check if the GPU architecture is Ampere (SM 8.x) or newer (SM 9.0)

@@ -19,8 +19,10 @@ cd CI-impacts-information-retrieval
 uv sync
 source .venv/bin/activate
 ```
-`uv sync` creates the virtual environment `.venv` with all packages of `pyproject.toml` (incl. the development tools, use `uv sync --no-dev` without them).
-Run all commands with `uv run ...`.
+**Users**:
+`uv sync` creates the virtual environment `.venv` with the packages needed to run the pipeline.
+**Developers**: for contributing to the project install the .venv along with some development tools via `uv sync --group dev`, see [CONTRIBUTING.md](../CONTRIBUTING.md). **Note**: For Linux, you might want to make use of FlashAttention, for this the correct flash-attn version needs to be installed by specifying the correct source for downloading the appropriate wheel file (depending on your CUDA and torch version)
+Execute files via `uv run ...`, e.g. `uv run python <file>` ,  `uv run pytest <file>`
 
 ## 2. Set your paths, servers and secrets
 All user settings are stored in [`configs/config.yaml`](../configs/config.yaml). Adapt the paths (`PATH_DATA`, `PATH_RESULTS`, `PATH_LOGS`, ...) and the URLs of the LLM servers to your machine, see the [table of all entries](configuration.md#configsconfigyaml).

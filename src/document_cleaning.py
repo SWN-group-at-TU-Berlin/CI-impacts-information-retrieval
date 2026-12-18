@@ -20,7 +20,6 @@ from docling.document_converter import ConversionResult, DocumentConverter, Inpu
 from docling_core.types import DoclingDocument
 from docling_core.types.doc import CoordOrigin, DocItemLabel
 from docling_core.types.doc.document import DocItem, ListItem, SectionHeaderItem, TextItem
-from haystack.dataclasses import ByteStream
 from lingua import Language, LanguageDetectorBuilder
 from lxml import html
 from lxml.html import HtmlElement
@@ -401,10 +400,6 @@ def get_processed_texts(doc: DoclingDocument) -> list[DocItem]:
     new_texts = regular_texts  # NOTE test without notes, this text that is already added by " workaround to keep paragraphs in correct section "
 
     return new_texts
-
-
-def add_paragraph(text: str, docs: list[ByteStream]):
-    docs.append(ByteStream(text.encode("utf-8")))
 
 
 ##########################  HYPHEN CLEANING SOLO  (keep solo or inc. in DoclingParser class)
