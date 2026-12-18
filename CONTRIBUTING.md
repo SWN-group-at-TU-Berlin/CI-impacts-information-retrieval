@@ -62,8 +62,8 @@ This project uses Python and `uv` for dependency management.
 
 1. Clone the repository.
 2. Change into the project directory.
-3. Create the environment and install dependencies: `uv sync`
-4. Activate the environment: `source .venv/bin/activate` (Mac, Linux) or `source .venv/Scripts/activate`(Windows)
+3. Create environment and install dependencies incl. development tools (pytest, ruff, pre-commit; flash-attn - only for linux x86_64 ): `uv sync --group dev`
+4. Activate environment: `source .venv/bin/activate` (Mac, Linux) or `source .venv/Scripts/activate`(Windows)
 
 
 >:flashlight: At this point, you're ready to make your changes! And as always, feel free to ask for help; either by opening an issue, wirtting something in the GitHub discussions, or by mailing: anna.buch@tu-berlin.de
