@@ -8,15 +8,42 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 
 ## [Unreleased]
-### Changed
-- "LLM 1" is now called **LLM-extractor** (docs, docstrings, log messages and the judge prompt)
-- **Breaking:** the settings `LLM1_BASE_URL` and `LLM1_MODEL` are renamed to `LLM_EXTRACTOR_BASE_URL` and `LLM_EXTRACTOR_MODEL`;
-  rename them in your `.env` / own config files
-- README split into `docs/` (installation, configuration, extracted features, troubleshooting); the feature tables
-  in `docs/extracted_features.md` are generated from the extraction schemas (`docs/generate_extracted_features.py`)
+<!-- summary -->
 
+<!-- ### Fixed -->
 <!-- ### Added -->
 <!-- - Re-implement developed postgres database for document storage and RAG -->
+<!-- ### Changed -->
+<!-- ### Removed -->
+
+<!-- dont forget relase link update -->
+
+
+## [0.3.0] - 2026-12-19
+Installation on macOS/Windows (#40), developer dependency group, removal of unused dependencies
+
+### Fixed
+- Installation on macOS and Windows failed because of `flash-attn` (prebuilt wheel only for Linux x86_64) ([#40](https://github.com/SWN-group-at-TU-Berlin/CI-impacts-information-retrieval/issues/40))
+- `LookupError` for the NLTK resource `wordnet` when processing PDFs (hyphenated words): it is downloaded when missing
+- `supports_flash_attention()` returns False instead of a CUDA error when flash-attn or a CUDA GPU is missing
+
+### Changed
+- **Breaking (developers):** `uv sync` installs only the packages needed to run the pipeline; the development tools
+  (pytest, ruff, pre-commit, scalene) and `flash-attn` (Linux x86_64 only) are in the dev group: `uv sync --group dev`
+- **Breaking:** settings have no defaults in `src/settings.py` anymore, all values come from `configs/config.yaml`;
+  own config files (`CI_IMPACTS_CONFIG`) must contain all entries
+- Damage category: if the text mentions several damages, the one that refers directly to the infrastructure asset is used,
+  the most severe one only if several refer equally well to it (before: always the most severe one); the results can differ
+- Secret for Hugging Face consistently named `HF_TOKEN` (before also `HUGGINGFACE_TOKEN` in `configs/config.yaml`)
+- CI builds the default venv on Ubuntu, macOS and Windows, and the developer venv on Ubuntu
+
+### Removed
+- Unused dependencies, e.g. `deepspeed`, `rust` (a Ribo-Seq tool, not the Rust language), `haystack`/`haystack-ai`,
+  `langchain` (`langgraph` is now a direct dependency), geo/plotting packages (`geopandas`, `folium`, `pygmt`, …)
+- Unused code in `src/document_cleaning.py` (`add_paragraph()`, handling of special characters)
+
+
+
 
 
 ## [0.2.0] - 2026-11-26
@@ -81,6 +108,7 @@ First public release: a software project for extracting damage on critical infra
 - Standalone location-enrichment LLM (GeoLLM): it hallucinated coordinates taken from other entries and could not geolocate areal features such as rivers or valleys
 
 
-
-[Unreleased]: https://github.com/SWN-group-at-TU-Berlin/CI-impacts-information-retrieval/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/SWN-group-at-TU-Berlin/CI-impacts-information-retrieval/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/SWN-group-at-TU-Berlin/CI-impacts-information-retrieval/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/SWN-group-at-TU-Berlin/CI-impacts-information-retrieval/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/SWN-group-at-TU-Berlin/CI-impacts-information-retrieval/releases/tag/v0.1.0
