@@ -85,7 +85,7 @@ llm_extract = le.LlmExtract(
     api_key=s.VLLM_API_KEY,
     tools=[get_infrastructure_entities],
     max_tokens=8192,  # reasoning + answer: prompt + max_tokens must be <= vLLM --max-model-len
-    reasoning_effort="low",
+    reasoning_effort="medium",
 )
 graph = lg.build_graph(llm_extract)
 
@@ -99,7 +99,8 @@ llm_judge = lj.LlmJudge(
     extra_rules=pr.JUDGE_EXTRA_RULES,
     ner_fn=lambda text: get_infrastructure_entities.invoke({"text": text}) or [],
     batch_size=5,
-    max_tokens=8000,
+    max_tokens=8000,  # reasoning + answer
+    enable_thinking=True,
 )
 
 # smoke test: both vLLM servers should list their served model

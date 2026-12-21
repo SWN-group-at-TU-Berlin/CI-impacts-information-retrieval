@@ -282,3 +282,10 @@ def test_apply_judgements_ignores_changes_of_only_determiners():
     # a real change is still applied
     assert result.loc[11, "infrastructure_type"] == "the gas network"
     assert result.loc[11, "judge_verdict"] == "adapted"
+
+
+@pytest.mark.parametrize("enable_thinking", [True, False])
+def test_judge_sends_enable_thinking(enable_thinking):
+    judge = lj.LlmJudge("m", "http://localhost/v1", "key", prompt=None, field_schema={}, enable_thinking=enable_thinking)
+    payload = judge.llm._get_request_payload("text")
+    assert payload["extra_body"] == {"chat_template_kwargs": {"enable_thinking": enable_thinking}}

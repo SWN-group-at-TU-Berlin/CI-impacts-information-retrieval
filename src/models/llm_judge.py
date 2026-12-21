@@ -270,7 +270,8 @@ class LlmJudge:
         temperature: float = 0,
         seed: int = 42,
         timeout: int = 300,
-        max_tokens: int = 8000,  # the judge (reasoning model) needs tokens for reasoning + JSON answer; vLLM --max-model-len must be >= prompt + max_tokens
+        max_tokens: int = 8000,  # needs tokens for reasoning + JSON answer; vLLM --max-model-len must be >= prompt + max_tokens
+        enable_thinking: bool = True,  # (think before reply); needs --reasoning-parser gemma4 on vLLM server (to separate thinking from answer)
         llm=None,
     ):
         if llm is None:
@@ -284,6 +285,7 @@ class LlmJudge:
                 seed=seed,
                 timeout=timeout,
                 max_tokens=max_tokens,
+                extra_body={"chat_template_kwargs": {"enable_thinking": enable_thinking}},
             )
         self.llm = llm
         self.prompt = prompt

@@ -44,7 +44,7 @@ class LlmExtract:
         seed: int = 42,
         timeout: int = 300,
         max_tokens: int = 8192,  # counts reasoning + answer: prompt + max_tokens must be <= vLLM --max-model-len (16384)
-        reasoning_effort: str | None = "low",  # gpt-oss: low | medium | high
+        reasoning_effort: str | None = "medium",  # gpt-oss: low | medium | high
         llm=None,
     ):
         if llm is None:
