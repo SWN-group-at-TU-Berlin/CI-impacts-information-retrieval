@@ -198,6 +198,23 @@ def append_value(current, new_value):
     return f"{current}; {new_value}"
 
 
+def match_assets(df: pd.DataFrame, source_asset: str) -> pd.Series:
+    """Mask of the records whose infrastructure type is the (normalized) source asset of a cascading impact.
+    If there is none, records whose name is part of the source asset, e.g. "a1 highway" -> type "highway", name "A1".
+    """
+    matches = df["_asset_normalized"] == source_asset
+    if matches.any() or "infrastructure_name" not in df.columns:
+        return matches
+
+    def _is_named(names) -> bool:
+        if not isinstance(names, str):
+            return False
+        names = [normalize_asset(name) for name in re.split(r",\s*|\s+and\s+", names)]
+        return any(name and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", source_asset) for name in names)
+
+    return df["infrastructure_name"].map(_is_named).astype(bool)
+
+
 def impacts_to_dataframe(data):
     # Get extracted information
     infrastructure_cases = data.get("infrastructure_cases", []) or []
@@ -240,7 +257,7 @@ def impacts_to_dataframe(data):
         if not source_asset:
             continue
 
-        matches = df["_asset_normalized"] == source_asset
+        matches = match_assets(df, source_asset)
 
         if not matches.any():
             continue
@@ -271,7 +288,7 @@ def impacts_to_dataframe(data):
         impact_amount = impact.amount
         impact_unit = impact.unit
 
-        matches = df["_asset_normalized"] == source_asset
+        matches = match_assets(df, source_asset)
 
         for idx in df.index[matches]:
             df.at[idx, "societal_impact_origin"] = append_value(df.at[idx, "societal_impact_origin"], impact_origin)
@@ -286,7 +303,7 @@ def impacts_to_dataframe(data):
         if not source_asset:
             continue
 
-        matches = df["_asset_normalized"] == source_asset
+        matches = match_assets(df, source_asset)
 
         for idx in df.index[matches]:
             df.at[idx, "environmental_impact_origin"] = append_value(df.at[idx, "environmental_impact_origin"], impact.impact_origin)
@@ -303,7 +320,7 @@ def impacts_to_dataframe(data):
 
         impact_target_asset = impact.target_asset
 
-        matches = df["_asset_normalized"] == source_asset
+        matches = match_assets(df, source_asset)
 
         for idx in df.index[matches]:
             df.at[idx, "secondary_infrastructure_asset"] = append_value(df.at[idx, "secondary_infrastructure_asset"], impact_target_asset)

@@ -4,6 +4,7 @@
 __author__ = "Anna Buch, TU Berlin"
 __email__ = "anna.buch@tu-berlin.de"
 
+import gc
 import re
 import warnings
 from collections.abc import Iterable
@@ -11,13 +12,20 @@ from contextlib import suppress
 from pathlib import Path
 
 import nltk
+import pandas as pd
+import torch
+import urllib3
 from docling.datamodel.pipeline_options import EasyOcrOptions, PdfPipelineOptions
 from docling.document_converter import ConversionResult, DocumentConverter, InputFormat, PdfFormatOption
 from docling_core.types import DoclingDocument
-from docling_core.types.doc import CoordOrigin
+from docling_core.types.doc import CoordOrigin, DocItemLabel
 from docling_core.types.doc.document import DocItem, ListItem, SectionHeaderItem, TextItem
-from haystack.dataclasses import ByteStream
+from lingua import Language, LanguageDetectorBuilder
+from lxml import html
+from lxml.html import HtmlElement
+from nltk.stem import PorterStemmer, WordNetLemmatizer
 
+import src.models.llm_translate as lm
 from src.settings import init_logger, settings
 
 logger = init_logger(__name__)
@@ -394,10 +402,6 @@ def get_processed_texts(doc: DoclingDocument) -> list[DocItem]:
     return new_texts
 
 
-def add_paragraph(text: str, docs: list[ByteStream]):
-    docs.append(ByteStream(text.encode("utf-8")))
-
-
 ##########################  HYPHEN CLEANING SOLO  (keep solo or inc. in DoclingParser class)
 
 ## document-wise cleaning
@@ -421,9 +425,7 @@ def get_lemmatizer():
     """Lazily load and cache the WordNetLemmatizer."""
     global _lemmatizer
     if _lemmatizer is None:
-        from nltk.stem import WordNetLemmatizer
-
-        nltk.download("wordnet")  # needed by the lemmatizer, not part of a fresh environment (e.g. Hugging Face Space)
+        nltk.download("wordnet")
         _lemmatizer = WordNetLemmatizer()
     return _lemmatizer
 
@@ -432,8 +434,6 @@ def get_stemmer():
     """Lazily load and cache the PorterStemmer."""
     global _stemmer
     if _stemmer is None:
-        from nltk.stem import PorterStemmer
-
         _stemmer = PorterStemmer()
     return _stemmer
 
@@ -563,8 +563,6 @@ class _DocProcessing:
         NOTE langdetect() is sometimes erroneous for short text, eg Luiijf 2010 -> title=en, title.lower=es
         """
         if self._language_detector is None:
-            from lingua import Language, LanguageDetectorBuilder
-
             self._language_detector = LanguageDetectorBuilder.from_languages(*Language.all_with_latin_script()).build()
         language = self._language_detector.detect_language_of(text.lower())
         return language.iso_code_639_1.name.lower() if language else "en"
@@ -575,12 +573,8 @@ class _DocProcessing:
     @staticmethod
     def free_memory() -> None:
         """Clean up GPU memory before the next document (translation models)"""
-        import gc
-
         gc.collect()
         with suppress(ImportError):
-            import torch
-
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
 
@@ -607,8 +601,6 @@ class _DocProcessing:
             logger.warning(f"Unsupported source language: {src_language}. Continue with extraction on original text")
             return p_str
         if self._translate_fn is None:
-            import src.models.llm_translate as lm
-
             self._translate_fn = lm.translate_2_english
         print(f"Translating {src_language} --> en")
         try:
@@ -626,8 +618,6 @@ class _DocProcessing:
 
     def save(self, filename_stem: str, texts: list[str], section_names: list[str]) -> DoclingDocument:
         """Save cleaned paragraphs with their section names as DoclingDocument (markdown)"""
-        from docling_core.types.doc import DocItemLabel
-
         doclingdoc = DoclingDocument(schema_name="DoclingDocument", version="1.0.0", name="My Custom Document")
         # write text and structural elements (titles, sections, and paragraphs) to doc
         title_node = doclingdoc.add_title(text=filename_stem)
@@ -770,8 +760,6 @@ class HtmlProcess(_DocProcessing):
 
     def __init__(self, meta_filepath: str | Path, output_dir: Path, **kwargs):
         super().__init__(output_dir, **kwargs)
-        import pandas as pd
-
         self.meta = pd.read_csv(meta_filepath)
         missing = set(self.META_COLUMNS) - set(self.meta.columns)
         assert not missing, f"columns {missing} missing in {meta_filepath}"
@@ -800,10 +788,6 @@ class HtmlProcess(_DocProcessing):
     @staticmethod
     def fetch_paragraphs(url: str) -> list[str]:
         """Text pieces of the web page, only within the main/article section (excludes comments, side-bar text etc.)"""
-        import urllib3
-        from lxml import html
-        from lxml.html import HtmlElement
-
         # NOTE: better detection of comments, etc when reading from url, instead of locally stored html file
         resp = urllib3.request("GET", url)
         tree = html.fromstring(resp.data)

@@ -6,8 +6,8 @@ The pipeline extracts the different types of impacts of critical infrastructure 
 1. **Document processing** – PDFs (OCR with Docling/EasyOCR) and web pages are cleaned and translated to English (`src/document_cleaning.py`)
 2. **Chunking + NER pre-filter** – only text chunks mentioning infrastructure are passed to the LLMs (spaCy, `src/tools/ner.py`)
 3. **LLM-extractor** – LangGraph workflow with gpt-oss-20b: infrastructure cases and their cascading impacts (`src/models/`)
-4. **Postprocessing** – grouping of the CI types, cleaning of the locations (`src/postprocess.py`)
-5. **LLM-as-a-judge** – gemma-4-31B-it checks every extracted record against the source text (`src/models/llm_judge.py`)
+4. **LLM-as-a-judge** – gemma-4-31B-it checks every extracted record against the source text (`src/models/llm_judge.py`)
+5. **Postprocessing** – splitting of combined entries, grouping of the CI types, cleaning of locations, amounts and cascading impacts (`src/postprocess.py`)
 
 The extracted features (columns of the result tables) and their allowed values are listed in [docs/extracted_features.md](docs/extracted_features.md).
 

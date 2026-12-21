@@ -86,16 +86,22 @@ def test_metrics():
 
 
 def test_supports_flash_attention():
-    with patch(
-        "src.utils.torch.cuda.get_device_capability",
-        return_value=(8, 6),
+    # flash-attn installed and CUDA GPU available (Linux x86_64): depends on the GPU architecture
+    with (
+        patch("src.utils.importlib.util.find_spec", return_value=object()),
+        patch("src.utils.torch.cuda.is_available", return_value=True),
     ):
-        assert utils.supports_flash_attention(0)
+        with patch("src.utils.torch.cuda.get_device_capability", return_value=(8, 6)):
+            assert utils.supports_flash_attention(0)
+        with patch("src.utils.torch.cuda.get_device_capability", return_value=(7, 5)):
+            assert not utils.supports_flash_attention(0)
 
-    with patch(
-        "src.utils.torch.cuda.get_device_capability",
-        return_value=(7, 5),
-    ):
+
+def test_supports_flash_attention_without_flash_attn_or_gpu():
+    # Windows/macOS: flash-attn not installed; or no CUDA GPU: False instead of a CUDA error
+    with patch("src.utils.importlib.util.find_spec", return_value=None), patch("src.utils.torch.cuda.is_available", return_value=True):
+        assert not utils.supports_flash_attention(0)
+    with patch("src.utils.importlib.util.find_spec", return_value=object()), patch("src.utils.torch.cuda.is_available", return_value=False):
         assert not utils.supports_flash_attention(0)
 
 

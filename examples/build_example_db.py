@@ -100,7 +100,7 @@ df["judge_adaptation_in_text"] = [True if v == "adapted" else None for v in df["
 
 # real postprocessing of the pipeline: CI grouping and location cleaning
 ci_patterns = load_ci_patterns()
-df, not_grouped = pp.postprocess_response(df, ci_patterns)
+df, not_grouped = pp.Postprocessor(ci_patterns).run(df)
 assert not_grouped.empty, f"records without CI group: {not_grouped['infrastructure_type'].tolist()}"
 
 rdb.write_results_db(

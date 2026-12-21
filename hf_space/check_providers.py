@@ -55,6 +55,8 @@ def check(provider: str, judge_provider: str, token: str) -> bool:
     pipeline = pl.CiImpactPipeline(None, llm_extract, llm_judge, retry_wait=5, verbose=False)
     time0 = time.time()
     df = pipeline.extract_chunk(pl.prepare_chunk_text(TEXT), "Check 2026", 0)
+    if df is not None:
+        df, _ = pipeline.postprocessor.run(df)
     duration = time.time() - time0
 
     usage = llm_backend.run_usage(usages)

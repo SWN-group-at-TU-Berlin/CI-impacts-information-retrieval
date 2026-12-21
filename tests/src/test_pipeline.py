@@ -102,3 +102,36 @@ def test_pipeline_records_llm_errors(monkeypatch, fake_nlp_model):
     df = pipeline.extract_document("Koks 2022 - Brief communication", object())
     assert df.empty
     assert pipeline.errors[0]["error"] == "RuntimeError: server down"
+
+
+def test_pipeline_saves_records_before_and_after_postprocessing(monkeypatch, tmp_path, fake_nlp_model):
+    seen = []
+
+    class RecordingJudge:
+        def judge(self, df, text):
+            seen.append(df["location"].tolist())
+            return df.assign(judge_verdict="adapted", location="Bonn and Cologne")
+
+    df_llm = pd.concat([records(infrastructure_type="theatre"), records(location="the city of Berlin", infrastructure_amount="20,000")], ignore_index=True)
+    monkeypatch.setattr(pl.le, "result_to_dataframe", lambda result: df_llm.copy())
+    pipeline = pl.CiImpactPipeline(FakeChunker(["The roads were flooded."]), FakeExtract({"is_infrastructure_case": True}), RecordingJudge(), output_dir=tmp_path, verbose=False)
+    df = pipeline.extract_document("Koks 2022 - Brief communication", object())
+
+    assert seen == [["the city of Berlin"]]  # only records about CI, with the wording of the text
+    assert df["location"].tolist() == ["Bonn", "Cologne"]  # adaptations of the judge are postprocessed
+    assert pipeline.not_grouped["infrastructure_type"].tolist() == ["theatre"]
+
+    interim = pd.read_csv(tmp_path / "interim_llm_chain_judge_Koks 2022.csv")
+    assert interim["infrastructure_type"].tolist() == ["theatre", "roads"]
+    assert interim["location"].tolist() == ["Berlin", "Bonn and Cologne"]
+    assert interim["infrastructure_amount"].iloc[1] == "20,000"
+    assert "infrastructure_group" not in interim.columns
+    final = pd.read_csv(tmp_path / "llm_chain_judge_Koks 2022.csv")
+    assert final["location"].tolist() == ["Bonn", "Cologne"]
+
+
+def test_pipeline_saves_empty_files_for_documents_without_impacts(monkeypatch, tmp_path, fake_nlp_model):
+    pipeline = make_pipeline(monkeypatch, {"is_infrastructure_case": False}, ["The roads in Berlin were flooded."], tmp_path)
+    assert pipeline.extract_document("Koks 2022 - Brief communication", object()).empty
+    assert (tmp_path / "interim_llm_chain_judge_Koks 2022.csv").exists()
+    assert (tmp_path / "llm_chain_judge_Koks 2022.csv").exists()

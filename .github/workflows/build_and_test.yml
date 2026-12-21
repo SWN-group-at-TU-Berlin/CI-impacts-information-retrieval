@@ -29,14 +29,18 @@ jobs:
         run: ${{ steps.get_actionlint.outputs.executable }} -color
         shell: bash
 
-  # 2. JOB: install packages from pyproject.toml
+  # 2. JOB: install packages from pyproject.toml, tests for default env (diff. OS) and dev env (only linux)
   build:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]  # only build for HPC env at the moment
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        venv: [""]  # extra arguments for uv sync, only needed for dev env
+        include:
+          - os: ubuntu-latest
+            venv: "--group dev"
     runs-on: ${{ matrix.os }}
-    name: Runs on "${{ matrix.os }}"
+    name: Runs on "${{ matrix.os }}" (${{ matrix.venv }})
     # define steps of job "build"
     steps:
     - name: Checkout repository
@@ -50,9 +54,9 @@ jobs:
       uses: actions/setup-python@v7
       with:
         python-version-file: "pyproject.toml"
-    # test to install packages using uv
+    # test to install packages using uv (default env, dev env)
     - name: Install packages via uv
-      run: uv sync
+      run: uv sync ${{ matrix.venv }}
 
   # 3. JOB: automated execution of tests
   coverage:
@@ -67,4 +71,4 @@ jobs:
         enable-cache: true
         cache-dependency-glob: "pyproject.toml"
     - name: Run Python tests [pytest]
-      run: uv run pytest tests/
+      run: uv run --group dev pytest tests/

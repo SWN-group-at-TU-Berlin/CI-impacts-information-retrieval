@@ -324,7 +324,7 @@ def run_pipeline(
         )
     yield update()
 
-    # 4. LLM-extractor -> postprocessing -> LLM-as-a-judge, per chunk
+    # 4. LLM-extractor -> LLM-as-a-judge -> postprocessing, per chunk
     llm_extract, llm_judge, usages = llm_backend.build_models(api_key, s.LLM_EXTRACTOR_MODEL, s.LLM_EXTRACTOR_BASE_URL, s.JUDGE_MODEL if use_judge else None, s.JUDGE_BASE_URL)
     pipeline = pl.CiImpactPipeline(get_chunker(), llm_extract, llm_judge, retry_wait=10, verbose=False)
     records = []
@@ -333,6 +333,9 @@ def run_pipeline(
         yield update(pd.concat(records, ignore_index=True)[[c for c in RESULT_COLUMNS if c in records[0]]] if records else None)
         n_errors, n_empty = len(pipeline.errors), len(llm_extract.empty_answers)
         df = pipeline.extract_chunk(chunk["text"], citation, chunk["chunk_id"])
+        if df is not None:
+            df, _ = pipeline.postprocessor.run(df)
+            df = df if not df.empty else None  # only records which are not about CI
         empty = llm_extract.empty_answers[n_empty:]
         empty_note = f" (⚠ {len(empty)} empty structured answer(s): {', '.join(sorted({e['schema'] for e in empty}))})" if empty else ""
         if len(pipeline.errors) > n_errors:
@@ -383,7 +386,7 @@ def run_pipeline(
             "n_errors": len(pipeline.errors),
             **usage,
         },
-        ci_patterns=pipeline.ci_patterns,
+        ci_patterns=pipeline.postprocessor.ci_patterns,
     )
     log.append(f"- **Done** in {time.time() - time0:.0f} s: {len(df_all)} infrastructure case(s)")
     df_show = df_all[[c for c in RESULT_COLUMNS if c in df_all.columns]] if not df_all.empty else pd.DataFrame(columns=RESULT_COLUMNS)

@@ -83,7 +83,7 @@ For EACH infrastructure entity detected by the tool, identify:
 
 IMPORTANT:
 - Use the infrastructure entities returned by the NER tool as the candidate infrastructure entities.
-- Do not invent additional infrastructure entities.
+- Do not invent additional infrastructure entities. The only entities you may add are named roads, see the rules for road names below.
 - Use the original TEXT to determine the location and damage associated with each infrastructure entity ("infrastructure_type"). Also, for each entity determine if a number is mentioned, i.e., determine how many infrastructure assets or services are affect for each infrastructure entity.
 - Assign the correct location and damage to the corresponding asset.
 - Assign the correct number of assets or to the corresponding asset (e.g. "more than 68" when the text mentions that more than 68 hospitals were damaged).
@@ -101,14 +101,19 @@ IMPORTANT:
 - If no information about the number of infrastructure assets or services is explicitly stated for an infrastructure entity ("infrastructure_type"), return None for "infrastructure_amount".
 - When a proper name or designation of an infrastructure entity is explicitly mentioned in the TEXT (e.g. road names such as "A1", "B510", "Gates Avenue", or facility names such as "Braunschweig chemical plant", "Berlusconi Airport"), return it as "infrastructure_name" and preserve its original wording. Do not use generic infrastructure types (e.g. "highway", "national road", "chemical plant") as "infrastructure_name".
 - If no name or designation is explicitly stated for an infrastructure entity ("infrastructure_type"), return None for "infrastructure_name".
+- **Only for roads:** Check if the TEXT mentions the name of a damaged or affected road, i.e. a road number (letters followed by a number, e.g. "A1", "A-7", "B518", "MA21", "N332") or a street name (e.g. "Gates Avenue"). Check this also when the road is not in the list of the NER tool. For each named road that is damaged or affected:
+  - "infrastructure_type": the type of this road as mentioned in the TEXT, without the road name (e.g. "highway", "motorway", "national road", "avenue"). Search the whole TEXT for the type of this road, it can be mentioned in another sentence. If the TEXT does not mention the type, use "road".
+  - "infrastructure_name": only the road name, without the road type (e.g. "A1", not "A1 highway"). For street names keep the full name (e.g. "Gates Avenue").
+  - If several named roads have the same road type, location and damage, return ONE infrastructure case with all names, e.g. "the N3, N322 and N332 roads" --> infrastructure_type:"roads", infrastructure_name:"N3, N322 and N332".
+  - Do not add a road that is not damaged or affected itself but only describes where another asset is (e.g. "the bridge near the A1 collapsed"), and do not confuse other abbreviations with road names (e.g. "CO2", "PM10", "G20").
 - Do not infer information that is not explicitly mentioned in the TEXT.
 
 
 Example Input:
-text: Similar as in Germany, bridges were often flooded, said the General Officer of the EU. But also sever impacts occurred in other places, for example, road and railway infrastructure were damaged or destroyed in Western Germany. In total, around 50 bridges were destroyed in Germany. The highway A1 near Cologne was covered by debris.
+text: Similar as in Germany, bridges were often flooded, said the General Officer of the EU. But also sever impacts occurred in other places, for example, road and railway infrastructure were damaged or destroyed in Western Germany. In total, around 50 bridges were destroyed in Germany. The highway A1 near Cologne was covered by debris. There was standing water on the MA21 near Malaga, and the N3, N322 and N332 roads were closed in Utiel.
 
 Example Output:
-[InfrastructureCase(infrastructure_type="bridges", infrastructure_amount=None, infrastructure_name=None, location=None, damage="structural_damage"), InfrastructureCase(infrastructure_type="road and railway infrastructure", infrastructure_amount=None, infrastructure_name=None, location="Western Germany", damage="structural_damage"), InfrastructureCase(infrastructure_type="bridges", infrastructure_amount="around 50", infrastructure_name=None, location="Germany", damage="structural_damage"), InfrastructureCase(infrastructure_type="A1 highway", infrastructure_amount=None, infrastructure_name="A1", location="Cologne", damage="obstruction"),]
+[InfrastructureCase(infrastructure_type="bridges", infrastructure_amount=None, infrastructure_name=None, location=None, damage="structural_damage"), InfrastructureCase(infrastructure_type="road and railway infrastructure", infrastructure_amount=None, infrastructure_name=None, location="Western Germany", damage="structural_damage"), InfrastructureCase(infrastructure_type="bridges", infrastructure_amount="around 50", infrastructure_name=None, location="Germany", damage="structural_damage"), InfrastructureCase(infrastructure_type="highway", infrastructure_amount=None, infrastructure_name="A1", location="Cologne", damage="obstruction"), InfrastructureCase(infrastructure_type="road", infrastructure_amount=None, infrastructure_name="MA21", location="Malaga", damage="inundation"), InfrastructureCase(infrastructure_type="roads", infrastructure_amount=None, infrastructure_name="N3, N322 and N332", location="Utiel", damage="disruption")]
 
 """,
         ),
@@ -795,12 +800,14 @@ JUDGE_EXTRA_RULES = {
         "Use the INFRASTRUCTURE ENTITIES DETECTED BY NER as guidance and keep their phrasing, as LLM-extractor had to.",
         "Adapt it only if the TEXT does not support it; then use the phrasing of the matching NER entity or of the TEXT. Never invent infrastructure.",
         "Do not add articles, quantifiers or numbers (e.g. 'the', 'several', 'two') from the NER entities; numbers belong to infrastructure_amount.",
+        "Named roads (e.g. 'A1', 'MA21') may be missing in the NER entities. Their infrastructure_type is only the road type mentioned in the TEXT (e.g. 'highway'), or 'road' if the TEXT mentions no type. Do not add the road name, it belongs to infrastructure_name.",
     ],
     "infrastructure_amount": [
         "Number of affected assets of this infrastructure_type explicitly reported in the TEXT. Preserve the original wording (e.g. 'more than 68'). Do not calculate or infer values. Use null if no number is stated.",
     ],
     "infrastructure_name": [
         "Proper name or designation of this infrastructure_type explicitly mentioned in the TEXT (e.g. 'A1', 'Gates Avenue', 'Braunschweig chemical plant'). Preserve the original wording. Do not use generic infrastructure types as names. Use null if no name is stated.",
+        "For roads use only the road name without the road type (e.g. 'A1', not 'A1 highway'), street names are kept as a whole. Several names are allowed if they share the same road type, location and damage (e.g. 'N3, N322 and N332').",
     ],
     "location": [
         "Re-check the location and adapt it, if needed, to the most detailed location the TEXT states for this infrastructure, following these rules:",

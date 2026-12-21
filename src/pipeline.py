@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""CI impact extraction pipeline per chunk and document: NER pre-filter -> LLM-extractor (LlmExtract) -> postprocessing -> LLM-as-a-judge (LlmJudge)"""
+"""CI impact extraction pipeline per chunk and document: NER pre-filter -> LLM-extractor (LlmExtract) -> LLM-as-a-judge (LlmJudge) -> postprocessing (Postprocessor)"""
 
 __author__ = "Anna Buch, TU Berlin"
 __email__ = "anna.buch@tu-berlin.de"
@@ -35,8 +35,12 @@ class CiImpactPipeline:
     """Extraction of CI impacts from cleaned documents (DoclingDocument, see dc.PdfProcess, dc.HtmlProcess).
 
     Per chunk: NER pre-filter (only chunks mentioning infrastructure are passed to the LLMs) -> LLM-extractor (llm_extract)
-    -> records -> grouping of the CI types (records which are not about CI are removed) and cleaning of the locations
-    -> LLM-as-a-judge (llm_judge, optional).
+    -> LLM-as-a-judge (llm_judge, optional, only for records about CI).
+    Per document: postprocessing of all records (postprocessor, see pp.Postprocessor).
+
+    Saved per document in output_dir:
+        interim_llm_chain_judge_<citation>.csv: all records of the LLMs before the postprocessing
+        llm_chain_judge_<citation>.csv: postprocessed records
 
     usage:
         pipeline = CiImpactPipeline(chunker, llm_extract, llm_judge, output_dir=OUTPUT_DIR)
@@ -53,12 +57,13 @@ class CiImpactPipeline:
         max_retries: int = 1,
         retry_wait: int = 60,
         verbose: bool = True,
+        postprocessor: pp.Postprocessor | None = None,
     ):
         self.chunker = chunker
         self.llm_extract = llm_extract
         self.llm_judge = llm_judge
-        # CI types and their subgroups, for grouping the extracted infrastructure types
-        self.ci_patterns = ci_patterns if ci_patterns is not None else load_ci_patterns()
+        # ci_patterns: CI types and their subgroups, for grouping the extracted infrastructure types (not used if a postprocessor is given)
+        self.postprocessor = postprocessor or pp.Postprocessor(ci_patterns if ci_patterns is not None else load_ci_patterns())
         self.output_dir = Path(output_dir) if output_dir is not None else None
         if self.output_dir is not None:
             self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -68,12 +73,8 @@ class CiImpactPipeline:
         self.errors: list[dict] = []  # chunks skipped due to errors of LLM-extractor (e.g. LengthLimitError)
         self.not_grouped = pd.DataFrame()  # records whose infrastructure type is no CI type
 
-    def postprocess(self, df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-        """Records about CI (grouped CI types, cleaned locations) and records whose infrastructure type matches no CI type, see pp.postprocess_response"""
-        return pp.postprocess_response(df, self.ci_patterns)
-
     def extract_chunk(self, text: str, citation: str, chunk_no: int) -> pd.DataFrame | None:
-        """Records of one chunk: LLM-extractor -> postprocessing -> LLM-as-a-judge. None if the chunk contains no CI impacts."""
+        """Records of one chunk: LLM-extractor -> LLM-as-a-judge, not postprocessed. None if the chunk contains no CI impacts."""
         # NER pre-filter: only chunks which mention infrastructure are passed to the LLMs
         if not get_infrastructure_entities.invoke({"text": text}):
             return None
@@ -96,7 +97,7 @@ class CiImpactPipeline:
             return None
 
         try:
-            df = le.result_to_dataframe(result)
+            df = le.result_to_dataframe(result).reset_index(drop=True)
         except Exception as e:
             print(f"! Cannot convert LLM-extractor response of chunk {chunk_no} of {citation}: {e}")
             self.errors.append(
@@ -112,22 +113,22 @@ class CiImpactPipeline:
         if df.empty or df["infrastructure_type"].isna().all():
             return None
 
-        df, not_grouped = self.postprocess(df)
-        self.not_grouped = pd.concat([self.not_grouped, not_grouped], ignore_index=True)
-        if df.empty:
-            return None
         # NOTE no check if the amounts are mentioned in the text
         # df = pp.remove_amounts_not_in_text(df, "societal_impact_amount", "chunk_text")
 
         # LLM-as-a-judge
         if self.llm_judge is not None:
-            df = self.llm_judge.judge(df, text)
-            if self.verbose:
-                print(lj.format_judge_report(df, verdicts="adapted"))  # verdict counts + adapted records (old -> new)
+            # only records about CI are judged, the others are kept without verdict until the postprocessing
+            is_ci = df.index.isin(self.postprocessor.filter_ci(df)[0].index)
+            if is_ci.any():
+                df_judged = self.llm_judge.judge(df[is_ci], text)
+                if self.verbose:
+                    print(lj.format_judge_report(df_judged, verdicts="adapted"))  # verdict counts + adapted records (old -> new)
+                df = pd.concat([df_judged, df[~is_ci]]).sort_index()
         return df
 
     def extract_document(self, name: str, doclingdoc) -> pd.DataFrame:
-        """Records of all chunks of a cleaned document, saved as csv in output_dir"""
+        """Postprocessed records of all chunks of a cleaned document, saved as csv in output_dir (before and after the postprocessing)"""
         citation = get_citation(name)
         chunks = list(self.chunker.chunk(dl_doc=doclingdoc))
         records = []
@@ -137,14 +138,19 @@ class CiImpactPipeline:
             df = self.extract_chunk(prepare_chunk_text(chunk.text), citation, chunk_no)
             if df is not None:
                 records.append(df)
-        df_doc = pd.concat(records, ignore_index=True) if records else pd.DataFrame()
+        df_interim = pd.concat(records, ignore_index=True) if records else pd.DataFrame()
+        filename = f"llm_chain_judge_{citation}.csv"
+        if self.output_dir is not None:  # before the postprocessing, to not lose the LLM responses if it fails
+            df_interim.to_csv(self.output_dir / f"interim_{filename}", encoding="utf-8", index=False)
+
+        # after the judge, as it compares the values with the wording of the text and can adapt them
+        df_doc = df_interim
+        if not df_interim.empty:
+            df_doc, not_grouped = self.postprocessor.run(df_interim)
+            self.not_grouped = pd.concat([self.not_grouped, not_grouped], ignore_index=True)
 
         if self.output_dir is not None:
-            df_doc.to_csv(
-                self.output_dir / f"llm_chain_judge_{citation}.csv",
-                encoding="utf-8",
-                index=False,
-            )
+            df_doc.to_csv(self.output_dir / filename, encoding="utf-8", index=False)
             pd.DataFrame(self.errors, columns=["citation_id", "chunk_id", "response", "error"]).astype(str).to_csv(
                 self.output_dir / "llm_responses_errors.csv",
                 encoding="utf-8",
