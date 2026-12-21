@@ -190,24 +190,6 @@ def is_ci_entity(ci_entity: pd.Series, regex_pattern: str) -> pd.Series:
     return ci_entity.str.match(regex_pattern)
 
 
-def postprocess_response(df: pd.DataFrame, ci_patterns: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Postprocess the records of LLM-extractor (one row per infrastructure case): group the CI types into subgroups and clean the locations.
-    Returns the records about CI and the records whose infrastructure type matches no CI type (e.g. theatres, stadiums).
-    """
-    df = df.copy()
-    df["infrastructure_type"] = df["infrastructure_type"].replace(r"[\(\),]", "", regex=True)  # clean up CI from brackets and commas
-    df["infrastructure_group"] = None
-    df = group_ci_types(df, "infrastructure_type", "infrastructure_group", ci_patterns)
-
-    not_grouped = df[df["infrastructure_group"].isna()]
-    # keep only records which are actually about CI (e.g., not theatre, stadion ..)
-    df = df.dropna(subset=["infrastructure_group"])
-
-    df["location_orig"] = df["location"]  # copy for tracing back
-    df["location"] = postprocess_locations(df, "location")  # clean-up locs from unneeded text: "the", "between"
-    return df, not_grouped
-
-
 def postprocess_locations(df: pd.Series, location_col: str) -> pd.Series:
     """Remove surrounding text for locations"""
     # TODO condense function
@@ -257,7 +239,7 @@ def split_ci_entities(
     df: pd.DataFrame,
     columns: list[str],
 ) -> pd.DataFrame:
-    """Split entries containing 'and' or 'or'; expand the resulting entities into separate rows."""
+    """Split entries at 'and', 'or' and commas; expand the resulting entities into separate rows."""
 
     df = df.copy()
 
@@ -270,13 +252,14 @@ def split_ci_entities(
         if not text:
             return []
 
-        # Split on standalone "and" / "or"
-        parts = re.split(r"\s+(?:and|or)\s+", text, flags=re.IGNORECASE)
+        # Split on standalone "and" / "or" and on commas followed by a space (not "1,000 roads")
+        parts = [part for part in re.split(r"\s*,\s+(?:(?:and|or)\s+)?|\s+(?:and|or)\s+", text, flags=re.IGNORECASE) if part.strip()]
 
         if len(parts) == 1:
             return [text]
 
-        parts = [part.strip() for part in parts]
+        # without article, e.g. "the N3, N322 and N332 roads" -> "N3 roads", "N322 roads", "N332 roads"
+        parts = [re.sub(r"^the\s+", "", part.strip(), flags=re.IGNORECASE) for part in parts]
 
         # Handle shared final word, e.g. "water and gas pipelines" -> "water pipelines", "gas pipelines".
         # Only single-word parts are treated as modifiers of the shared head; multi-word parts
@@ -327,3 +310,216 @@ def remove_amounts_not_in_text(
     df.loc[mask, amount_column] = np.nan
 
     return df
+
+
+class Postprocessor:
+    """Postprocessing of the records extracted by the LLMs (one row per infrastructure case).
+
+    filter_ci() groups the CI types and separates records which are not about CI, it is also used to select the records for the LLM-as-a-judge.
+    run() applies all postprocessing steps. It is used after the judge, as the judge compares the values with the text
+    (e.g. "20,000" must not be changed to "20000" before) and can adapt them.
+
+    usage:
+        postprocessor = Postprocessor(ci_patterns)
+        df_records, df_not_ci = postprocessor.run(df_records)
+        df_cascades = postprocessor.keep_confirmed_cascades(df_records)
+    """
+
+    MISSING_VALUES = ("", "nan", "none")
+    AMOUNT_COLUMNS = ("infrastructure_amount", "economic_impact_amount", "societal_impact_amount")
+    CASCADE_PREFIXES = ("economic_impact_", "societal_impact_", "environmental_impact_", "secondary_infrastructure_")
+    # columns of the cascading impacts which can hold several comma-separated values
+    CASCADE_LIST_COLUMNS = (
+        "economic_impact_origin",
+        "economic_impact_type",
+        "societal_impact_origin",
+        "societal_impact_type",
+        "secondary_infrastructure_asset",
+    )
+
+    # "close to" is no separator, it is removed in clean_locations()
+    LOCATION_SEPARATORS = r" and | or | near |(?<!\bclose )\bto |, |; "
+    DAMAGE_SEPARATORS = r" and | or |, |; "
+
+    # TODO convert the hardcoded removals to rules, check which ones are already addressed by previous cleaning steps (e.g handling of speical characters, such as ş, á)
+    # (pattern, replacement), applied in this order
+    LOCATION_REPLACEMENTS = (
+        (r"\b[Aa]irports?\b", " "),  # "Malaga airport" -> "Malaga"
+        (r"^[Pp]ort of ", ""),
+        (r"\s+[Pp]orts?\b", ""),
+        (r"\b(?:[Cc]ity|[Tt]own) of ", ""),
+        (r"\b[Vv]illages (?:around|of) ", ""),
+        (r"\bof ", ""),
+        (r"\b[Rr]egion ", ""),
+        (r"\b(?:[Cc]ity|[Dd]istrict)\b", ""),
+        (r"\s+basin\b", ""),
+        (r"\bsuch as ", " "),
+        # harmonise spellings
+        (r"Mar amureş\b", "Maramureş"),
+        (r"Maramureş(?: Depression| County)+", "Maramureş"),
+        (r"Rheinland-Pfalz|RhinelandPalatinate", "Rhineland-Palatinate"),
+        (r"\s+", " "),
+    )
+
+    def __init__(self, ci_patterns: pd.DataFrame):
+        # load ner-patterns only for CI-type, not LOC-type
+        if "label" in ci_patterns.columns:
+            ci_patterns = ci_patterns[ci_patterns["label"] == "CI_TYPE"].reset_index(drop=True)
+        self.ci_patterns = ci_patterns
+
+    def run(self, df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """Apply all postprocessing steps. Returns the records about CI and the records whose infrastructure type matches no CI type."""
+        df = self.normalize_missing_values(df)
+        df = self.drop_records_without_text(df)
+        df = self.normalize_amounts(df)
+
+        # direct impacts
+        if "location" in df.columns and "location_orig" not in df.columns:
+            df["location_orig"] = df["location"]  # copy for tracing back
+        df = self.split_direct_impacts(df)
+        df, not_ci = self.filter_ci(df)
+        df = self.clean_locations(df)
+        df = self.clean_damages(df)
+
+        # cascading impacts, the secondary CI are grouped at the end to match the final asset
+        df = self.clear_unconfirmed_cascades(df)
+        df = self.split_cascading_impacts(df)
+        df = self.clear_inconsistent_cascades(df)
+        df = self.group_ci(df, "secondary_infrastructure_asset", "secondary_infrastructure")
+
+        return self.drop_duplicates(df), self.drop_duplicates(not_ci)
+
+    def normalize_missing_values(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Strip whitespaces and set all representations of missing values ("NAN", "none", None, "", ...) to NaN"""
+
+        def _normalize(value):
+            if value is None:
+                return np.nan
+            if isinstance(value, str):
+                value = value.strip()
+                return np.nan if value.lower() in self.MISSING_VALUES else value
+            return value
+
+        return df.map(_normalize)
+
+    def drop_records_without_text(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Remove records without the text they were extracted from"""
+        return df.dropna(subset=["chunk_text"]) if "chunk_text" in df.columns else df
+
+    def normalize_amounts(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Write numbers in one format, e.g. "20,000" -> "20000". An infrastructure amount of one is no additional information and set to NaN."""
+        df = df.copy()
+        for column in self._existing(df, self.AMOUNT_COLUMNS):
+            df[column] = df[column].map(lambda x: ev.normalize_numbers(x) if isinstance(x, str) else x)
+        if "infrastructure_amount" in df.columns:
+            is_one = df["infrastructure_amount"].astype(str).str.lower().isin(["1", "1.0", "one"])
+            df["infrastructure_amount"] = df["infrastructure_amount"].mask(is_one, np.nan)
+        return df
+
+    def split_direct_impacts(self, df: pd.DataFrame) -> pd.DataFrame:
+        """One row per location, damage and CI type, e.g. "road and rail network" -> "road network" and "rail network"."""
+        df = self._split_rows(df, "location", self.LOCATION_SEPARATORS)
+        df = self._split_rows(df, "damage", self.DAMAGE_SEPARATORS)
+        return split_ci_entities(df, columns=["infrastructure_type"])
+
+    def group_ci(self, df: pd.DataFrame, column: str, prefix: str) -> pd.DataFrame:
+        """Add the CI group and sector of the CI types in column as <prefix>_group and <prefix>_sector, NaN if it matches no CI type"""
+        if column not in df.columns:
+            return df
+        df = df.copy()
+        for suffix, grouping_scheme in {"group": "subgroup_name", "sector": "sector"}.items():
+            df[f"{prefix}_{suffix}"] = None
+            df = group_ci_types(df, column, f"{prefix}_{suffix}", self.ci_patterns, grouping_scheme=grouping_scheme)
+        return self.normalize_missing_values(df)
+
+    def filter_ci(self, df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """Group the CI types. Returns the records about CI and the records whose infrastructure type matches no CI type (e.g. theatres, stadiums).
+        Records without location are kept.
+        """
+        df = df.copy()
+        df["infrastructure_type"] = df["infrastructure_type"].replace(r"[\(\),]", "", regex=True)  # clean up CI from brackets and commas
+        df = self.group_ci(df, "infrastructure_type", "infrastructure")
+        is_ci = df["infrastructure_group"].notna()
+        return df[is_ci], df[~is_ci]
+
+    def clean_locations(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Remove text around the location names and harmonise spellings, e.g. "the city of Malaga (Spain)" -> "Malaga".
+        Road names such as "B518" are kept. Locations without a name (e.g. only "airport") are set to NaN.
+        """
+        if "location" not in df.columns:
+            return df
+        df = df.copy()
+        df["location"] = df["location"].astype("string")
+        df["location"] = postprocess_locations(df, "location")
+        for pattern, replacement in self.LOCATION_REPLACEMENTS:
+            df["location"] = df["location"].str.replace(pattern, replacement, regex=True).str.strip()
+        # again, as the replacements can uncover leading words, e.g. "city of the ..."
+        df["location"] = postprocess_locations(df, "location").astype(object)
+        return self.normalize_missing_values(df)
+
+    def clean_damages(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Write the plural without brackets, e.g. "dyke break(s)" -> "dyke breaks"."""
+        if "damage" not in df.columns:
+            return df
+        return df.assign(damage=df["damage"].map(lambda x: x.replace("(s)", "s") if isinstance(x, str) else x))
+
+    def clear_unconfirmed_cascades(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Set all cascading impacts to NaN if LLM-extractor did not confirm them (has_cascading_impacts is False), the direct impact is kept"""
+        if "has_cascading_impacts" not in df.columns:
+            return df
+        df = df.copy()
+        is_unconfirmed = df["has_cascading_impacts"].astype(str).str.lower() == "false"  # as string, e.g. if loaded from csv
+        for column in [c for c in df.columns if c.startswith(self.CASCADE_PREFIXES)]:
+            df[column] = df[column].astype(object).mask(is_unconfirmed, np.nan)
+        return df
+
+    def split_cascading_impacts(self, df: pd.DataFrame) -> pd.DataFrame:
+        """One row per comma-separated economic, societal and secondary infrastructure impact"""
+        for column in self.CASCADE_LIST_COLUMNS:
+            # remove duplicates after each split, as several columns with many (repeated) values are combined with each other
+            df = self.drop_duplicates(self._split_rows(df, column, r", "))
+        return df
+
+    def clear_inconsistent_cascades(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Set a secondary asset to NaN if it is the damaged asset itself, and origin and amount of an impact if it has no impact type"""
+        df = df.copy()
+        if "secondary_infrastructure_asset" in df.columns:
+            is_same = df["secondary_infrastructure_asset"] == df["infrastructure_type"]
+            df["secondary_infrastructure_asset"] = df["secondary_infrastructure_asset"].mask(is_same, np.nan)
+        for impact in ("economic_impact", "societal_impact"):
+            if f"{impact}_type" not in df.columns:
+                continue
+            for column in self._existing(df, (f"{impact}_origin", f"{impact}_amount")):
+                df[column] = df[column].mask(df[f"{impact}_type"].isna(), np.nan)
+        return df
+
+    def keep_confirmed_cascades(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Records for which LLM-extractor confirmed cascading impacts. Not part of run(), as it also removes records with only direct impacts."""
+        if "has_cascading_impacts" not in df.columns:  # e.g. no records extracted
+            return df.iloc[0:0]
+        return df[df["has_cascading_impacts"].astype(str).str.lower() == "true"].reset_index(drop=True)
+
+    @staticmethod
+    def drop_duplicates(df: pd.DataFrame) -> pd.DataFrame:
+        """Remove identical records, compared as strings since some columns hold unhashable objects (assets_org)"""
+        return df[~df.astype(str).duplicated()].reset_index(drop=True)
+
+    @staticmethod
+    def _existing(df: pd.DataFrame, columns) -> list[str]:
+        return [c for c in columns if c in df.columns]
+
+    @staticmethod
+    def _split_rows(df: pd.DataFrame, column: str, separators: str) -> pd.DataFrame:
+        """Split the text in column at the separators (regex) into multiple rows, other values are kept.
+        NOTE: split_text_into_multiple_rows() mixes up rows if a column holds unhashable objects (assets_org)
+        """
+        if column not in df.columns:
+            return df
+
+        def _split(value):  # parts which are missing values are dropped, e.g. "repair cost, none"
+            if not isinstance(value, str):
+                return [value]
+            parts = [part.strip() for part in re.split(separators, value)]
+            return [part for part in parts if part.lower() not in Postprocessor.MISSING_VALUES] or [np.nan]
+
+        return df.assign(**{column: df[column].map(_split).astype(object)}).explode(column, ignore_index=True)

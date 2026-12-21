@@ -11,10 +11,20 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 <!-- summary -->
 
 <!-- ### Fixed -->
-<!-- ### Added -->
+### Added
+- `Postprocessor` (`src/postprocess.py`) with the postprocessing steps of the evaluation notebook: splitting of combined
+  entries, grouping of primary and secondary CI into groups and sectors, cleaning of locations, damages, amounts and
+  cascading impacts (empty if `has_cascading_impacts` is False), removal of duplicates
+- `CiImpactPipeline` also saves the LLM responses before the postprocessing (`interim_llm_chain_judge_<citation>.csv`)
 <!-- - Re-implement developed postgres database for document storage and RAG -->
-<!-- ### Changed -->
-<!-- ### Removed -->
+
+### Changed
+- `CiImpactPipeline` runs the postprocessing after the LLM-as-a-judge; a record with several locations, CI types or
+  impacts is now returned as several rows
+- `split_ci_entities()` also splits at commas and removes "the", e.g. "the N3, N322 and N332 roads"
+
+### Removed
+- `postprocess_response()` and `CiImpactPipeline.postprocess()`, replaced by `Postprocessor`
 
 <!-- dont forget relase link update -->
 
