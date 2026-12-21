@@ -138,7 +138,7 @@ def build_models(api_key: str, extractor_model: str, extractor_base_url: str, ju
         seed=42,
         timeout=300,
         max_tokens=8192,  # reasoning + answer
-        reasoning_effort="low",
+        reasoning_effort="high",  # gpt-oss: low | medium | high
         callbacks=[usages[0].handler],
     )
     llm_extract = le.LlmExtract(model=extractor_model, base_url=extractor_base_url, api_key=api_key, tools=[get_infrastructure_entities], llm=llm)
@@ -154,8 +154,8 @@ def build_models(api_key: str, extractor_model: str, extractor_base_url: str, ju
             temperature=0,
             seed=42,
             timeout=300,
-            max_tokens=8000,
-            callbacks=[usages[1].handler],
+            max_tokens=8000,  # reasoning + answer
+            extra_body={"chat_template_kwargs": {"enable_thinking": True}},  # reasoning_binary
         )
         llm_judge = lj.LlmJudge(
             model=judge_model,
