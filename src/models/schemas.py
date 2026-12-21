@@ -276,7 +276,7 @@ class InfrastructureCase(BaseModel):
     is_infrastructure_case: bool
     infrastructure_type: str = Field(
         default=None,
-        description="Infrastructure assets or services damaged by a natural hazard.",
+        description="Infrastructure assets or services damaged by a natural hazard. For named roads only the road type mentioned in the text, e.g. 'highway', or 'road' if no type is mentioned.",
     )
     infrastructure_amount: str | None = Field(
         default=None,
@@ -288,8 +288,9 @@ class InfrastructureCase(BaseModel):
         default=None,
         description=(
             "Proper name or designation of the affected infrastructure asset (infrastructure_type) explicitly mentioned in the text, if any. Preserve the original wording. "
+            "For roads only the road name without the road type. "
             "Examples: 'A1', 'B510', 'Gates Avenue', 'Braunschweig chemical plant', 'Berlusconi Airport'. "
-            "Example: The A1 highway was flooded near Cologne. infrastructure_type:'A1 highway', infrastructure_name:'A1'"
+            "Example: The A1 highway was flooded near Cologne. infrastructure_type:'highway', infrastructure_name:'A1'"
         ),
     )
     location: str | None = Field(

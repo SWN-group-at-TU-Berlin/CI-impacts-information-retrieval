@@ -6,8 +6,8 @@
 # 2. **Chunking** – HybridChunker (max. 256 tokens)
 # 3. **NER pre-filter** – only chunks with infrastructure entities are passed to the LLMs (`src.tools.ner`)
 # 4. **LLM-extractor** – LangGraph workflow (gpt-oss): infrastructure cases + cascading impacts (`src.models.llm_extract`, `src.models.graph`)
-# 5. **Postprocessing** – grouping of the CI types, cleaning of the locations (`src.postprocess`)
-# 6. **LLM-as-a-judge** – plausibility check of each record against the chunk text (`src.models.llm_judge`)
+# 5. **LLM-as-a-judge** – plausibility check of each record against the chunk text (`src.models.llm_judge`)
+# 6. **Postprocessing** – splitting of combined entries, grouping of the CI types, cleaning of locations, amounts and cascading impacts (`src.postprocess`)
 #
 # Steps 3-6 per chunk and document are run by `CiImpactPipeline` (`src/pipeline.py`).
 #
@@ -29,8 +29,9 @@ import src.models.llm_judge as lj
 import src.models.prompts as pr
 from src.models.schemas import JUDGE_FIELD_SCHEMA, InfrastructureCases
 from src.pipeline import CiImpactPipeline
+from src.postprocess import Postprocessor
 from src.settings import settings as s
-from src.tools.ner import get_infrastructure_entities
+from src.tools.ner import get_infrastructure_entities, load_ci_patterns
 
 SAMPLE_DOCUMENTS = None  # None: all documents, or a list of document names, e.g. ["Koks 2022 - Brief communication"]
 PROCESS_HTML = False  # True: also fetch and clean the web pages of text_sources_html.csv
@@ -108,12 +109,18 @@ llm_judge.smoke_test()
 # graph  # structure of the LangGraph workflow
 
 # ## 4. Pipeline
-# Per chunk: NER pre-filter → LLM-extractor → grouping of the CI types + cleaning of the locations → LLM-as-a-judge, see `src/pipeline.py`.
+# Per chunk: NER pre-filter → LLM-extractor → LLM-as-a-judge → postprocessing, see `src/pipeline.py`.
 
-pipeline = CiImpactPipeline(chunker, llm_extract, llm_judge, output_dir=OUTPUT_DIR)
+postprocessor = Postprocessor(load_ci_patterns())
+pipeline = CiImpactPipeline(chunker, llm_extract, llm_judge, output_dir=OUTPUT_DIR, postprocessor=postprocessor)
 
 # ## 5. Run
-df_all = pipeline.run(documents)  # records of all documents, also saved per document in OUTPUT_DIR
+df_all = pipeline.run(documents)  # postprocessed records of all documents
+# saved per document in OUTPUT_DIR: interim_llm_chain_judge_*.csv (before the postprocessing) and llm_chain_judge_*.csv (postprocessed)
+
+# only records with confirmed cascading impacts (df_all also contains the records with only direct impacts)
+df_cascades = postprocessor.keep_confirmed_cascades(df_all)
+df_cascades.to_csv(OUTPUT_DIR / "cascading_impacts.csv", encoding="utf-8", index=False)
 
 
 # extracted records incl. the verdicts of the LLM-as-a-judge
