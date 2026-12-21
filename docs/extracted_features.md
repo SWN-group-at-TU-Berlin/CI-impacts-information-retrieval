@@ -14,9 +14,9 @@ Schema: `InfrastructureCase` in [`src/models/schemas.py`](../src/models/schemas.
 
 | Column | Description | Type | Allowed values |
 |---|---|---|---|
-| `infrastructure_type` | Infrastructure assets or services damaged by a natural hazard. | free text | – |
+| `infrastructure_type` | Infrastructure assets or services damaged by a natural hazard. For named roads only the road type mentioned in the text, e.g. 'highway', or 'road' if no type is mentioned. | free text | – |
 | `infrastructure_amount` | Number of affected infrastructure assets or services (infrastructure_type) explicitly reported in the text, if any. Preserve the original wording. Example: In the villages around Berlin around 100 roads were damaged. infrastructure_type:'roads', infrastructure_amount:'around 100' | free text (original wording, not converted to a number) | – |
-| `infrastructure_name` | Proper name or designation of the affected infrastructure asset (infrastructure_type) explicitly mentioned in the text, if any. Preserve the original wording. Examples: 'A1', 'B510', 'Gates Avenue', 'Braunschweig chemical plant', 'Berlusconi Airport'. Example: The A1 highway was flooded near Cologne. infrastructure_type:'A1 highway', infrastructure_name:'A1' | free text | – |
+| `infrastructure_name` | Proper name or designation of the affected infrastructure asset (infrastructure_type) explicitly mentioned in the text, if any. Preserve the original wording. For roads only the road name without the road type. Examples: 'A1', 'B510', 'Gates Avenue', 'Braunschweig chemical plant', 'Berlusconi Airport'. Example: The A1 highway was flooded near Cologne. infrastructure_type:'highway', infrastructure_name:'A1' | free text | – |
 | `location` | Location explicitly associated with this infrastructure asset. | free text | – |
 | `damage` | General category of the damage, failure, disruption, or operational status explicitly associated with this infrastructure asset. | categorical | see [damage categories](#damage-categories) |
 
