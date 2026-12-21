@@ -181,6 +181,8 @@ def test_postprocessor_drops_unusable_records(postprocessor):
         make_records(
             {"infrastructure_type": "theatre"},
             {"location": None},  # kept
+            {"location": "central Europe"},
+            {"location": "Valencia (Europe)"},
             {"chunk_text": None},
             {},
             {},  # duplicate
@@ -215,6 +217,18 @@ def test_postprocessor_drops_unusable_records(postprocessor):
 def test_postprocessor_clean_locations(postprocessor, location, expected):
     result = postprocessor.clean_locations(make_records({"location": location}))["location"].iloc[0]
     assert pd.isna(result) if expected is None else result == expected
+
+
+@pytest.mark.parametrize(
+    "infrastructure_type, group",
+    [
+        ("catenary masts", "transport_others"),
+        ("access roads", "road_network"),
+    ],
+)
+def test_postprocessor_groups_access_roads_and_catenaries(postprocessor, infrastructure_type, group):
+    df = postprocessor.group_ci(make_records({"infrastructure_type": infrastructure_type}), "infrastructure_type", "infrastructure")
+    assert df["infrastructure_group"].iloc[0] == group
 
 
 def test_postprocessor_clean_damages(postprocessor):

@@ -31,6 +31,7 @@
 {"label":"CI_TYPE","pattern": [{"TEXT": {"REGEX": ".* [Bb]ridge.*|^[Bb]ridge.*|.*bridge.*"}}], "subgroup_name":"transport_others", "group_name":"transport", "sector":"Transportation"}
 {"label":"CI_TYPE","pattern": [{"TEXT": {"REGEX": ".* [Tt]unnel.*|^[Tt]unnel.*"}}], "subgroup_name":"transport_others", "group_name":"transport", "sector":"Transportation"}
 {"label":"CI_TYPE","pattern": [{"TEXT": {"REGEX": ".* [Uu]nderpass.*|^[Uu]nderpass.*"}}], "subgroup_name":"transport_others", "group_name":"transport", "sector":"Transportation"}
+{"label":"CI_TYPE","pattern": [{"TEXT": {"REGEX": ".* [Cc]atenar.*|^[Cc]atenar.*"}}], "subgroup_name":"transport_others", "group_name":"transport", "sector":"Transportation"}
 
 {"label":"CI_TYPE","pattern": [{"TEXT": {"REGEX": ".* [Aa]irport.*|^[Aa]irport.*"}}], "subgroup_name":"aviation_airports", "group_name":"aviation", "sector":"Transportation"}
 {"label":"CI_TYPE","pattern": [{"TEXT": {"REGEX": ".* [Aa]irport.*terminal.*|^[Aa]irport.*terminal.*"}}], "subgroup_name":"aviation_airports", "group_name":"aviation", "sector":"Transportation"}
@@ -252,7 +253,6 @@
 
 
 {"label":"LOC_TYPE","pattern": [{"TEXT": {"REGEX": ".* [Cc]ity.*|^[Cc]ity.*|.* [Cc]ities.*|^[Cc]ities.*"}}], "group_name":"loc"}
-{"label":"LOC_TYPE","pattern": [{"TEXT": {"REGEX": ".* [Aa]ccess.*road.*|^[Aa]ccess.*road.*"}}], "group_name":"loc"}
 {"label":"LOC_TYPE","pattern": [{"TEXT": {"REGEX": ".* [Cc]apital.*|^[Cc]apital.*"}}],"group_name":"loc"}
 {"label":"LOC_TYPE","pattern": [{"TEXT": {"REGEX": ".* [Cc]ounty.*|^[Cc]ounty.*|.* [Cc]ounties.*|^[Cc]ounties.*"}}],"group_name":"loc"}
 {"label":"LOC_TYPE","pattern": [{"TEXT": {"REGEX": ".* [Cc]ommune.*|^[Cc]ommune.*"}}],"group_name":"loc"}

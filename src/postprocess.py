@@ -378,6 +378,7 @@ class Postprocessor:
             df["location_orig"] = df["location"]  # copy for tracing back
         df = self.split_direct_impacts(df)
         df, not_ci = self.filter_ci(df)
+        df = self.drop_irrelevant_locations(df)
         df = self.clean_locations(df)
         df = self.clean_damages(df)
 
@@ -441,6 +442,14 @@ class Postprocessor:
         df = self.group_ci(df, "infrastructure_type", "infrastructure")
         is_ci = df["infrastructure_group"].notna()
         return df[is_ci], df[~is_ci]
+
+    def drop_irrelevant_locations(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Remove records whose location mentions Europe as a whole, e.g. "central Europe"."""
+        if "location" not in df.columns:
+            return df
+        location = df["location"].astype("string")
+        irrelevant = location.str.contains("Europe", case=False, na=False)
+        return df[~irrelevant.astype(bool)]
 
     def clean_locations(self, df: pd.DataFrame) -> pd.DataFrame:
         """Remove text around the location names and harmonise spellings, e.g. "the city of Malaga (Spain)" -> "Malaga".
