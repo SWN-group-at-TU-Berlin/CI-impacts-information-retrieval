@@ -261,7 +261,7 @@ class LlmJudge:
         field_schema: dict,
         extra_rules: dict | None = None,
         ner_fn=None,
-        batch_size: int = 5,  # max. number of records judged in one LLM call (keeps reasoning + answer within max_tokens)
+        batch_size: int = 2,  # set low to keep reasoning + answer within max_tokens
         max_consecutive_failures: int = 3,  # afterwards the judge is skipped for the rest of the run (records get "not_judged")
         max_retries: int = 1,
         retry_wait: int = 30,

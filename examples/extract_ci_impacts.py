@@ -98,7 +98,7 @@ llm_judge = lj.LlmJudge(
     field_schema=JUDGE_FIELD_SCHEMA,
     extra_rules=pr.JUDGE_EXTRA_RULES,
     ner_fn=lambda text: get_infrastructure_entities.invoke({"text": text}) or [],
-    batch_size=5,
+    batch_size=2,
     max_tokens=8000,  # reasoning + answer
     enable_thinking=True,
 )
