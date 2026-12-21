@@ -254,6 +254,19 @@ def test_postprocessor_cascading_impacts(postprocessor):
     assert df.loc[3:, ["societal_impact_type", "societal_impact_amount"]].values.tolist() == [["people", "3400"]]
 
 
+def test_postprocessor_clears_units_without_amount(postprocessor):
+    df = make_records(
+        {"societal_impact_type": "community", "societal_impact_unit": "communities"},  # qualitative impact
+        {"societal_impact_type": "people", "societal_impact_amount": "2,000", "societal_impact_unit": "residents"},
+        {"economic_impact_type": "repair cost", "economic_impact_unit": "EUR"},
+        {"economic_impact_amount": "5 million", "economic_impact_unit": "EUR"},  # amount without type is cleared first
+    )
+    df = postprocessor.clear_inconsistent_cascades(postprocessor.normalize_missing_values(df))
+    assert pd.isna(df["societal_impact_unit"].iloc[0])
+    assert df["societal_impact_unit"].iloc[1] == "residents"
+    assert df["economic_impact_unit"].iloc[2:].isna().all()
+
+
 def test_postprocessor_does_not_change_the_input_and_handles_no_remaining_records(postprocessor):
     df = make_records({"infrastructure_type": "theatre"})
     df_ci, not_ci = postprocessor.run(df)

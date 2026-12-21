@@ -490,16 +490,22 @@ class Postprocessor:
         return df
 
     def clear_inconsistent_cascades(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Set a secondary asset to NaN if it is the damaged asset itself, and origin and amount of an impact if it has no impact type"""
+        """Set a 2nd asset impact to NaN if it is identical to 1st asset impact, remove origin and amount of impact type is missing, remove unit if amount is missing"""
         df = df.copy()
+
         if "secondary_infrastructure_asset" in df.columns:
             is_same = df["secondary_infrastructure_asset"] == df["infrastructure_type"]
             df["secondary_infrastructure_asset"] = df["secondary_infrastructure_asset"].mask(is_same, np.nan)
+
         for impact in ("economic_impact", "societal_impact"):
-            if f"{impact}_type" not in df.columns:
-                continue
-            for column in self._existing(df, (f"{impact}_origin", f"{impact}_amount")):
-                df[column] = df[column].mask(df[f"{impact}_type"].isna(), np.nan)
+            # impact_origin and impact_amount are removed when impact_type is missing
+            if f"{impact}_type" in df.columns:
+                for column in self._existing(df, (f"{impact}_origin", f"{impact}_amount")):
+                    df[column] = df[column].mask(df[f"{impact}_type"].isna(), np.nan)
+            # units are removed when amounts is missing
+            if f"{impact}_amount" in df.columns and f"{impact}_unit" in df.columns:
+                df[f"{impact}_unit"] = df[f"{impact}_unit"].mask(df[f"{impact}_amount"].isna(), np.nan)
+
         return df
 
     def keep_confirmed_cascades(self, df: pd.DataFrame) -> pd.DataFrame:
