@@ -137,7 +137,7 @@ def build_models(api_key: str, extractor_model: str, extractor_base_url: str, ju
         temperature=0,
         seed=42,
         timeout=300,
-        max_tokens=8192,  # reasoning + answer
+        max_tokens=16384,  # reasoning + answer; more than on the HPC (8192), as high reasoning needs more tokens
         reasoning_effort="high",  # gpt-oss: low | medium | high
         callbacks=[usages[0].handler],
     )
