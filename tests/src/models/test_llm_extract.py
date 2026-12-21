@@ -179,3 +179,30 @@ def test_infrastructure_case_fields_are_named_as_record_columns():
     ]:
         assert column in InfrastructureCase.model_fields
         assert JUDGE_FIELD_SCHEMA[column] == (InfrastructureCase, column)
+
+
+def test_prompts_ask_for_road_names():
+    from src.models import prompts as pr
+
+    text = pr.asset_information_prompt.format(text="The MA21 was flooded.", entities=[])
+    assert "Only for roads" in text
+    assert 'infrastructure_type="highway", infrastructure_amount=None, infrastructure_name="A1"' in text
+    assert "The MA21 was flooded." in text
+    assert not any("road name" in rule for rule in pr.location_rules)  # no location rules for the judge
+    assert any("road type" in rule for rule in pr.JUDGE_EXTRA_RULES["infrastructure_type"])
+
+
+@pytest.mark.parametrize(
+    "source_asset, expected",
+    [
+        ("highway", [True, False, False]),  # type of the record
+        ("the A1 highway", [True, False, False]),  # name of the record
+        ("N322 roads", [False, True, False]),  # one of several names
+        ("A11 highway", [False, False, False]),
+        ("bridges", [False, False, True]),
+    ],
+)
+def test_match_assets_by_type_or_name(source_asset, expected):
+    df = pd.DataFrame({"infrastructure_type": ["highway", "roads", "bridges"], "infrastructure_name": ["A1", "N3, N322 and N332", None]})
+    df["_asset_normalized"] = df["infrastructure_type"].apply(le.normalize_asset)
+    assert le.match_assets(df, le.normalize_asset(source_asset)).tolist() == expected

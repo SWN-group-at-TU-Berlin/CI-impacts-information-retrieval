@@ -14,9 +14,9 @@ Schema: `InfrastructureCase` in [`src/models/schemas.py`](../src/models/schemas.
 
 | Column | Description | Type | Allowed values |
 |---|---|---|---|
-| `infrastructure_type` | Infrastructure assets or services damaged by a natural hazard. | free text | – |
+| `infrastructure_type` | Infrastructure assets or services damaged by a natural hazard. For named roads only the road type mentioned in the text, e.g. 'highway', or 'road' if no type is mentioned. | free text | – |
 | `infrastructure_amount` | Number of affected infrastructure assets or services (infrastructure_type) explicitly reported in the text, if any. Preserve the original wording. Example: In the villages around Berlin around 100 roads were damaged. infrastructure_type:'roads', infrastructure_amount:'around 100' | free text (original wording, not converted to a number) | – |
-| `infrastructure_name` | Proper name or designation of the affected infrastructure asset (infrastructure_type) explicitly mentioned in the text, if any. Preserve the original wording. Examples: 'A1', 'B510', 'Gates Avenue', 'Braunschweig chemical plant', 'Berlusconi Airport'. Example: The A1 highway was flooded near Cologne. infrastructure_type:'A1 highway', infrastructure_name:'A1' | free text | – |
+| `infrastructure_name` | Proper name or designation of the affected infrastructure asset (infrastructure_type) explicitly mentioned in the text, if any. Preserve the original wording. For roads only the road name without the road type. Examples: 'A1', 'B510', 'Gates Avenue', 'Braunschweig chemical plant', 'Berlusconi Airport'. Example: The A1 highway was flooded near Cologne. infrastructure_type:'highway', infrastructure_name:'A1' | free text | – |
 | `location` | Location explicitly associated with this infrastructure asset. | free text | – |
 | `damage` | General category of the damage, failure, disruption, or operational status explicitly associated with this infrastructure asset. | categorical | see [damage categories](#damage-categories) |
 
@@ -161,10 +161,12 @@ Allowed values of `infrastructure_group` (added in postprocessing): `infrastruct
 | `chunk_id` | pipeline | number of the text chunk within the document |
 | `chunk_text` | pipeline | text of the chunk the record was extracted from |
 | `is_infrastructure_case` | LLM-extractor | always `True`, as only chunks that describe damages to critical infrastructure caused by a natural hazard are processed further in the pipeline. All chunks with `False` are skipped by the LLM-extractor |
-| `has_cascading_impacts` | LLM-extractor | `True` if the chunk describes cascading impacts of the damaged infrastructure |
+| `has_cascading_impacts` | LLM-extractor | `True` if the chunk describes cascading impacts of the damaged infrastructure. If `False`, all cascading impact columns are empty after the postprocessing |
 | `assets_org` | LLM-extractor | infrastructure cases as first extracted, kept to trace changes made in the cascading-impact step |
 | `infrastructure_group` | postprocessing | CI group of `infrastructure_type`, see [infrastructure groups](#infrastructure-groups) |
-| `location_orig` | postprocessing | `location` before cleaning (e.g. removing "the", "between") |
+| `infrastructure_sector` | postprocessing | CI sector of `infrastructure_type` |
+| `secondary_infrastructure_group`, `secondary_infrastructure_sector` | postprocessing | CI group and sector of `secondary_infrastructure_asset`, empty if it matches no CI type |
+| `location_orig` | postprocessing | `location` before splitting and cleaning (e.g. removing "the", "between") |
 | `judge_verdict` | LLM-as-a-judge | `correct`, `adapted`, `false` or `not_judged` (no valid verdict, record kept unchanged) |
 | `judge_adapted_fields` | LLM-as-a-judge | JSON `{field: {"old": ..., "new": ...}}` of the fields changed by the judge (`adapted` records) |
 | `judge_reason` | LLM-as-a-judge | short explanation of the verdict |
