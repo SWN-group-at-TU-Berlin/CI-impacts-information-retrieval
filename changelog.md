@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   (illustrative records, built by `examples/build_example_db.py`)
 - Workflow `.github/workflows/deploy_space.yml` to deploy the web demo to the Space
 - Web demo paid by the Space owner (`PAYER=owner`, Space secret `HF_TOKEN`), runs limited to the accounts in `ALLOWED_USERS`;
-  providers pinned (extractor: deepinfra, judge: coreweave); tokens and estimated cost per run in the log and the `runs` table; provider check
+  providers pinned (extractor: parasail, judge: coreweave); tokens and estimated cost per run in the log and the `runs` table; provider check
   `hf_space/check_providers.py`
 - Web demo: max. chunks per run set only by the Space variable `MAX_CHUNKS` (default 40, no slider), warning in the log when the limit is reached
 - Web demo: open an uploaded results file (.sqlite, or .csv of the pipeline) in "Browse the results database"; result download fields are download-only
