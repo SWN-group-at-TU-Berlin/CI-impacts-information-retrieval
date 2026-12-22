@@ -134,7 +134,7 @@ def build_models(api_key: str, extractor_model: str, extractor_base_url: str, ju
         model=extractor_model,
         base_url=extractor_base_url,
         api_key=api_key,
-        temperature=1.0,  # recommended for gpt-oss; with 0 it can get stuck repeating its reasoning until max_tokens
+        temperature=0,  # reproducible; note: gpt-oss can then get stuck repeating its reasoning until max_tokens (OpenAI recommends 1.0)
         seed=42,
         timeout=300,
         max_tokens=8192,  # reasoning + answer; normal answers need ~2-3k tokens, a loop fails sooner and cheaper
