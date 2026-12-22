@@ -100,7 +100,7 @@ def extract_asset_information(state: GraphState) -> GraphState:
                 try:
                     response_list.append(result)
                 except AttributeError:
-                    pass  # avoid to concate enties without Infrastructure case
+                    pass  # avoid to concatenate entries without Infrastructure case
 
             # postprocess
             response_list = [x for x in response_list if x is not None]  # keep only InfrastructureCase entries

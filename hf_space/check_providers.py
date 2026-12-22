@@ -8,7 +8,7 @@ Needs a token with the permission "Make calls to Inference Providers" in the env
 usage (from the project root):
     HF_TOKEN=hf_... uv run python hf_space/check_providers.py              # providers of configs/config_space.yaml
     HF_TOKEN=hf_... uv run python hf_space/check_providers.py deepinfra groq   # other extractor providers
-    HF_TOKEN=hf_... uv run python hf_space/check_providers.py deepinfra --judge-provider coreweave
+    HF_TOKEN=hf_... uv run python hf_space/check_providers.py parasail --judge-provider coreweave
 """
 
 __author__ = "Anna Buch, TU Berlin"

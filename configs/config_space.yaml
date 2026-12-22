@@ -21,11 +21,12 @@ HF_CACHE_DIR: null
 # --- LLMs via Hugging Face Inference Providers ----------------------------------------------------------------------
 # The provider is pinned with the suffix ":<provider>" (otherwise the router picks one, results may vary between runs).
 # - LLM-extractor: the provider must enforce the forced tool call of the structured output (method="function_calling",
-#   as vLLM does). deepinfra does; coreweave does not (gpt-oss then answers in plain text and every structured output is None).
+#   as vLLM does). parasail and deepinfra do (deepinfra often returned 429, rate limit); coreweave does not (gpt-oss then
+#   answers in plain text and every structured output is None); groq rejects tool calls with null values (400).
 # - Judge: plain JSON answer, no tool calls -> the cheapest provider (coreweave) works.
 # Check a provider before switching: python hf_space/check_providers.py <extractor provider> --judge-provider <judge provider>
 # Providers and prices: curl https://router.huggingface.co/v1/models
 LLM_EXTRACTOR_BASE_URL: https://router.huggingface.co/v1
 JUDGE_BASE_URL: https://router.huggingface.co/v1
-LLM_EXTRACTOR_MODEL: openai/gpt-oss-20b:deepinfra
+LLM_EXTRACTOR_MODEL: openai/gpt-oss-20b:parasail
 JUDGE_MODEL: google/gemma-4-31B-it:coreweave
