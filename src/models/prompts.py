@@ -84,9 +84,11 @@ For EACH infrastructure entity detected by the tool, identify:
 IMPORTANT:
 - Use the infrastructure entities returned by the NER tool as the candidate infrastructure entities.
 - Do not invent additional infrastructure entities. The only entities you may add are named roads, see the rules for road names below.
+- Keep the wording of the NER entity for "infrastructure_type", incl. singular or plural (e.g. do not change "motorways" to "motorway"). Exception: named roads, see the rules for road names below.
 - Use the original TEXT to determine the location and damage associated with each infrastructure entity ("infrastructure_type"). Also, for each entity determine if a number is mentioned, i.e., determine how many infrastructure assets or services are affect for each infrastructure entity.
 - Assign the correct location and damage to the corresponding asset.
 - Assign the correct number of assets or to the corresponding asset (e.g. "more than 68" when the text mentions that more than 68 hospitals were damaged).
+- When the TEXT mentions overlapping numbers for the same infrastructure type (e.g. a total and a part of it), extract them together in ONE infrastructure case instead of one case per number. For instance: text:"Of the 112 bridges in the valley, 62 bridges were destroyed" --> ONE case with infrastructure_type:"bridges", infrastructure_amount:"62 of the 112".
 - Prioritize the most specific location of each infrastructure (e.g., street names, neighborhoods, towns over cities, cities over regions, regions over countries).
 - Return the location of each infrastructure as detailed as possible, eg. that it can be identified on a map
 - You should not consider adjectives (e.g. "German", "English", "Wallonian") as information about the location. Instead derive the correct location based on the TEXT or the adjectives (e.g., "Germany", "United Kingdom", "Wallonia").
