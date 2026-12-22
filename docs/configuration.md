@@ -67,7 +67,7 @@ The web demo [`hf_space/app.py`](../hf_space/app.py) reads [`configs/config_spac
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `LLM_EXTRACTOR_MODEL`, `JUDGE_MODEL` | `openai/gpt-oss-20b:deepinfra`, `google/gemma-4-31B-it:coreweave` | models on Inference Providers, provider pinned with the suffix `:<provider>` |
+| `LLM_EXTRACTOR_MODEL`, `JUDGE_MODEL` | `openai/gpt-oss-20b:parasail`, `google/gemma-4-31B-it:coreweave` | models on Inference Providers, provider pinned with the suffix `:<provider>` |
 | `PAYER` | `owner` | `owner`: Space secret `HF_TOKEN` pays, only accounts in `ALLOWED_USERS` may run; `visitor`: token of the signed-in visitor |
 | `ALLOWED_USERS` | – | comma-separated Hugging Face usernames allowed to run the pipeline with `PAYER=owner` |
 | `MAX_PDF_PAGES`, `MAX_CHUNKS` | `15`, `40` | limits per run: max. PDF pages, max. chunks sent to the LLMs (no setting for users; if reached, the log says how many chunks were skipped) |
@@ -76,7 +76,7 @@ The web demo [`hf_space/app.py`](../hf_space/app.py) reads [`configs/config_spac
 Local run (uses the environment variable `HF_TOKEN`, no access check), and check of the providers (one example chunk, a few cents):
 ```bash
 HF_TOKEN=<your token> uv run --with "gradio[oauth]" python hf_space/app.py
-HF_TOKEN=<your token> uv run python hf_space/check_providers.py deepinfra --judge-provider coreweave
+HF_TOKEN=<your token> uv run python hf_space/check_providers.py parasail --judge-provider coreweave
 ```
 Deployment: push to the branch `hf-space` runs [`.github/workflows/deploy_space.yml`](../.github/workflows/deploy_space.yml)
 (repository secret `HF_DEPLOY_TOKEN`, repository variable `HF_SPACE_ID`).

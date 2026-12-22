@@ -33,9 +33,8 @@ This file is the README of the **Space repository**. It is copied there by `.git
 
 ## Who pays for the LLM calls?
 The LLMs run on [Hugging Face Inference Providers](https://huggingface.co/docs/inference-providers/en/pricing), with the
-providers pinned in `configs/config_space.yaml` (model suffix `:<provider>`): LLM-extractor on **deepinfra**, judge on
-**coreweave**. The extractor needs a provider which enforces forced tool calls (coreweave does not, gpt-oss then answers in
-plain text and nothing is extracted). The Space variable `PAYER` sets who pays:
+providers pinned in `configs/config_space.yaml` (model suffix `:<provider>`): LLM-extractor on **parasail**, judge on
+**coreweave**. The extractor needs a provider which enforces tool calls. The Space variable `PAYER` sets who pays:
 
 - `owner` (default): all runs use the Space secret `HF_TOKEN` of the owner (PRO account with credit). The Space is public,
   but only the Hugging Face accounts listed in `ALLOWED_USERS` can start a run after *Sign in with Hugging Face*.
@@ -51,7 +50,7 @@ Actual usage: https://huggingface.co/settings/billing. About $0.02–0.04 per 10
 | `PAYER` | variable | `owner` | `owner` or `visitor`, see above |
 | `ALLOWED_USERS` | variable | – | comma-separated Hugging Face usernames allowed to run the pipeline (`PAYER=owner`), e.g. `A-Buch,colleague1` |
 | `HF_TOKEN` | secret | – | owner token with the permission *Make calls to Inference Providers* (`PAYER=owner`) |
-| `LLM_EXTRACTOR_MODEL` | variable | `openai/gpt-oss-20b:deepinfra` | model and provider of the LLM-extractor |
+| `LLM_EXTRACTOR_MODEL` | variable | `openai/gpt-oss-20b:parasail` | model and provider of the LLM-extractor |
 | `JUDGE_MODEL` | variable | `google/gemma-4-31B-it:coreweave` | model and provider of the LLM-as-a-judge |
 | `LLM_EXTRACTOR_BASE_URL`, `JUDGE_BASE_URL`, `VLLM_API_KEY` | secrets | HF router | own vLLM servers instead of Inference Providers (always paid by the owner) |
 | `MAX_PDF_PAGES`, `MAX_CHUNKS` | variables | `15`, `40` | limits per run: max. PDF pages, max. chunks sent to the LLMs (no setting for users; if reached, the log says how many chunks were skipped) |
