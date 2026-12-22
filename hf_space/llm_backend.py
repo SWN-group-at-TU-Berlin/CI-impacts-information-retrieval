@@ -165,7 +165,7 @@ def build_models(api_key: str, extractor_model: str, extractor_base_url: str, ju
             field_schema=JUDGE_FIELD_SCHEMA,
             extra_rules=pr.JUDGE_EXTRA_RULES,
             ner_fn=lambda text: get_infrastructure_entities.invoke({"text": text}) or [],
-            batch_size=5,
+            batch_size=2,  # fewer records per call, more tokens per record for thinking
             llm=judge_llm,
         )
     return llm_extract, llm_judge, usages
