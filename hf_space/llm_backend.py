@@ -137,8 +137,8 @@ def build_models(api_key: str, extractor_model: str, extractor_base_url: str, ju
         temperature=0,
         seed=42,
         timeout=300,
-        max_tokens=16384,  # reasoning + answer; more than on the HPC (8192), as high reasoning needs more tokens
-        reasoning_effort="high",  # gpt-oss: low | medium | high
+        max_tokens=16384,  # reasoning + answer; headroom, as reasoning can take many tokens
+        reasoning_effort="medium",  # gpt-oss: low | medium | high; "high" did not finish within 16384 tokens
         callbacks=[usages[0].handler],
     )
     llm_extract = le.LlmExtract(model=extractor_model, base_url=extractor_base_url, api_key=api_key, tools=[get_infrastructure_entities], llm=llm)
