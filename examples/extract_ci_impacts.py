@@ -1,17 +1,41 @@
-# # CI impact extraction pipeline – example
-#
-# Runs the extraction pipeline of `notebooks/extract_ciimpacts.py` on a few documents:
-#
-# 1. **Document cleaning** – PDF (OCR) and HTML sources → cleaned DoclingDocuments (`src.document_cleaning`)
-# 2. **Chunking** – HybridChunker (max. 256 tokens)
-# 3. **NER pre-filter** – only chunks with infrastructure entities are passed to the LLMs (`src.tools.ner`)
-# 4. **LLM-extractor** – LangGraph workflow (gpt-oss): infrastructure cases + cascading impacts (`src.models.llm_extract`, `src.models.graph`)
-# 5. **LLM-as-a-judge** – plausibility check of each record against the chunk text (`src.models.llm_judge`)
-# 6. **Postprocessing** – splitting of combined entries, grouping of the CI types, cleaning of locations, amounts and cascading impacts (`src.postprocess`)
-#
-# Steps 3-6 per chunk and document are run by `CiImpactPipeline` (`src/pipeline.py`).
-#
-# Requirements: the vLLM servers of LLM-extractor and the judge are running and reachable (`LLM_EXTRACTOR_BASE_URL`, `JUDGE_BASE_URL`, `VLLM_API_KEY` in `.env`), see `run_scripts/serve_vllm_*.sbatch`.
+"""
+This file is part of CI-impacts-information-retrieval.
+
+CI-impacts-information-retrieval: program to extract information about damage to critical
+infrastructure and its cascading effects on other infrastructure, society, economy and environment.
+Copyright (C) 2026  Digital Water Systems, TU Berlin, contact: Anna Buch <anna.buch@tu-berlin.de>
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+License of this project: <https://github.com/SWN-group-at-TU-Berlin/CI-impacts-information-retrieval/blob/main/LICENSE.md>
+
+---
+
+# CI impact extraction pipeline – example
+
+Runs the extraction pipeline of `notebooks/extract_ciimpacts.py` on a few documents:
+
+1. **Document cleaning** – PDF (OCR) and HTML sources → cleaned DoclingDocuments (`src.document_cleaning`)
+2. **Chunking** – HybridChunker (max. 256 tokens)
+3. **NER pre-filter** – only chunks with infrastructure entities are passed to the LLMs (`src.tools.ner`)
+4. **LLM-extractor** – LangGraph workflow (gpt-oss): infrastructure cases + cascading impacts (`src.models.llm_extract`, `src.models.graph`)
+5. **LLM-as-a-judge** – plausibility check of each record against the chunk text (`src.models.llm_judge`)
+6. **Postprocessing** – splitting of combined entries, grouping of the CI types, cleaning of locations, amounts and cascading impacts (`src.postprocess`)
+
+Steps 3-6 per chunk and document are run by `CiImpactPipeline` (`src/pipeline.py`).
+
+Requirements: the vLLM servers of LLM-extractor and the judge are running and reachable (`LLM_EXTRACTOR_BASE_URL`, `JUDGE_BASE_URL`, `VLLM_API_KEY` in `.env`), see `run_scripts/serve_vllm_*.sbatch`.
+"""
 
 # ## Setup
 import os

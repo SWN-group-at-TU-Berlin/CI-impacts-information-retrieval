@@ -1,13 +1,32 @@
-#!/usr/bin/env python
-"""Smoke test of the gpt-oss vLLM server (LLM 1): the same call types as the workflow in notebooks/extract_ciimpacts.py
+"""
+This file is part of CI-impacts-information-retrieval.
+
+CI-impacts-information-retrieval: program to extract information about damage to critical
+infrastructure and its cascading effects on other infrastructure, society, economy and environment.
+Copyright (C) 2026  Digital Water Systems, TU Berlin, contact: Anna Buch <anna.buch@tu-berlin.de>
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+License of this project: <https://github.com/SWN-group-at-TU-Berlin/CI-impacts-information-retrieval/blob/main/LICENSE.md>
+
+---
+
+Smoke test of the gpt-oss vLLM server (LLM 1): the same call types as the workflow in notebooks/extract_ciimpacts.py
 (plain answer, forced tool call, structured output via tool calling) plus a forced token-limit overrun,
 which must be detectable via finish_reason == "length" (used by structured_llm in extract_ciimpacts.py).
 Exits with code 1 if one of the checks fails.
 usage (from the project root, server running): uv run python run_scripts/smoke_test_gptoss.py
 """
-
-__author__ = "Anna Buch, TU Berlin"
-__email__ = "anna.buch@tu-berlin.de"
 
 import sys
 from pathlib import Path
