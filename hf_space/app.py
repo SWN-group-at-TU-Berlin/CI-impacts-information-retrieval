@@ -326,7 +326,8 @@ def run_pipeline(
 
     # 4. LLM-extractor -> LLM-as-a-judge -> postprocessing, per chunk
     llm_extract, llm_judge, usages = llm_backend.build_models(api_key, s.LLM_EXTRACTOR_MODEL, s.LLM_EXTRACTOR_BASE_URL, s.JUDGE_MODEL if use_judge else None, s.JUDGE_BASE_URL)
-    pipeline = pl.CiImpactPipeline(get_chunker(), llm_extract, llm_judge, retry_wait=10, verbose=False)
+    # retry_wait: a failed chunk (e.g. 429, rate limit of the provider) is retried once after 30 s
+    pipeline = pl.CiImpactPipeline(get_chunker(), llm_extract, llm_judge, retry_wait=30, verbose=False)
     records = []
     for i, chunk in enumerate(to_llm):
         log.append(f"- Chunk {i + 1}/{len(to_llm)}: {', '.join(chunk['ner_entities'][:5])} …")
