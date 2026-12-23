@@ -6,7 +6,6 @@ the conversion of the graph results into records (impacts_to_dataframe), and the
 __author__ = "Anna Buch, TU Berlin"
 __email__ = "anna.buch@tu-berlin.de"
 
-import re
 import time
 
 import pandas as pd
@@ -143,22 +142,6 @@ class LlmExtract:
 ##########################  LLM-extractor response -> records (one row per infrastructure case)
 
 
-def normalize_asset(asset):
-    """Normalize asset names for matching."""
-
-    if asset is None or pd.isna(asset):
-        return ""
-
-    asset = str(asset).lower().strip()
-
-    # Remove leading articles
-    asset = re.sub(r"^(the|a|an)\s+", "", asset)
-    # Normalize whitespace
-    asset = re.sub(r"\s+", " ", asset)
-
-    return asset
-
-
 def append_value(current, new_value):
     """
     Append a value to an existing semicolon-separated cell.
@@ -179,141 +162,56 @@ def append_value(current, new_value):
     return f"{current}; {new_value}"
 
 
-def match_assets(df: pd.DataFrame, source_asset: str) -> pd.Series:
-    """Mask of the records whose infrastructure type is the (normalized) source asset of a cascading impact.
-    If there is none, records whose name is part of the source asset, e.g. "a1 highway" -> type "highway", name "A1".
-    """
-    matches = df["_asset_normalized"] == source_asset
-    if matches.any() or "infrastructure_name" not in df.columns:
-        return matches
-
-    def _is_named(names) -> bool:
-        if not isinstance(names, str):
-            return False
-        names = [normalize_asset(name) for name in re.split(r",\s*|\s+and\s+", names)]
-        return any(name and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", source_asset) for name in names)
-
-    return df["infrastructure_name"].map(_is_named).astype(bool)
+# graph state key of each cascading impact type -> record column: field of the impact schema
+IMPACT_COLUMNS = {
+    "economic_impacts": {
+        "economic_impact_type": "impact_type",
+        "economic_impact_origin": "impact_origin",
+        "economic_impact_amount": "amount",
+        "economic_impact_unit": "unit",
+    },
+    "societal_impacts": {
+        "societal_impact_origin": "impact_origin",
+        "societal_impact_type": "impact_type",
+        "societal_impact_amount": "amount",
+        "societal_impact_unit": "unit",
+    },
+    "environmental_impacts": {
+        "environmental_impact_origin": "impact_origin",
+        "environmental_impact_type": "impact_type",
+        "environmental_impact_amount": "amount",
+        "environmental_impact_unit": "unit",
+    },
+    "secondary_infrastructure_impacts": {"secondary_infrastructure_asset": "target_asset"},
+}
 
 
 def impacts_to_dataframe(data):
-    # Get extracted information
+    """One row per infrastructure case with its cascading impacts. The impacts of each type are (case index, impact) pairs, as each
+    infrastructure case is extracted separately (see route_cascade_extraction() in src/models/graph.py); several impacts of a case are joined with "; ".
+    """
     infrastructure_cases = data.get("infrastructure_cases", []) or []
-    economic_impacts = data.get("economic_impacts", []) or []
-    societal_impacts = data.get("societal_impacts", []) or []
-    infrastructure_impacts = data.get("secondary_infrastructure_impacts", []) or []
-    environmental_impacts = data.get("environmental_impacts", []) or []
-
-    # Create base dataframe
     df = pd.DataFrame([case.model_dump() for case in infrastructure_cases.cases])
-
     if df.empty:
         return df
 
-    # Normalize asset names for matching
-    df["_asset_normalized"] = df["infrastructure_type"].apply(normalize_asset)
-
-    # Initialize output columns
-    df["economic_impact_type"] = ""
-    df["economic_impact_origin"] = ""
-    df["economic_impact_amount"] = ""
-    df["economic_impact_unit"] = ""
-
-    df["societal_impact_origin"] = ""
-    df["societal_impact_type"] = ""
-    df["societal_impact_amount"] = ""
-    df["societal_impact_unit"] = ""
-
-    df["environmental_impact_origin"] = ""
-    df["environmental_impact_type"] = ""
-    df["environmental_impact_amount"] = ""
-    df["environmental_impact_unit"] = ""
-
-    df["secondary_infrastructure_asset"] = ""
-
-    # ECONOMIC IMPACTS
-    for impact in economic_impacts:
-        source_asset = normalize_asset(impact.source_asset)
-
-        if not source_asset:
-            continue
-
-        matches = match_assets(df, source_asset)
-
-        if not matches.any():
-            continue
-
-        # -----------------------------------------------------
-        # Extract ALL economic impact fields
-        impact_type = impact.impact_type
-        impact_origin = impact.impact_origin
-        impact_amount = impact.amount
-        impact_unit = impact.unit
-
-        # Append each field separately
-        for idx in df.index[matches]:
-            df.at[idx, "economic_impact_type"] = append_value(df.at[idx, "economic_impact_type"], impact_type)
-            df.at[idx, "economic_impact_origin"] = append_value(df.at[idx, "economic_impact_origin"], impact_origin)
-            df.at[idx, "economic_impact_amount"] = append_value(df.at[idx, "economic_impact_amount"], impact_amount)
-            df.at[idx, "economic_impact_unit"] = append_value(df.at[idx, "economic_impact_unit"], impact_unit)
-
-    # SOCIETAL IMPACTS
-    for impact in societal_impacts:
-        source_asset = normalize_asset(impact.source_asset)
-
-        if not source_asset:
-            continue
-
-        impact_origin = impact.impact_origin
-        impact_type = impact.impact_type
-        impact_amount = impact.amount
-        impact_unit = impact.unit
-
-        matches = match_assets(df, source_asset)
-
-        for idx in df.index[matches]:
-            df.at[idx, "societal_impact_origin"] = append_value(df.at[idx, "societal_impact_origin"], impact_origin)
-            df.at[idx, "societal_impact_type"] = append_value(df.at[idx, "societal_impact_type"], impact_type)
-            df.at[idx, "societal_impact_amount"] = append_value(df.at[idx, "societal_impact_amount"], impact_amount)
-            df.at[idx, "societal_impact_unit"] = append_value(df.at[idx, "societal_impact_unit"], impact_unit)
-
-    # ENVIRONMENTAL IMPACTS
-    for impact in environmental_impacts:
-        source_asset = normalize_asset(impact.source_asset)
-
-        if not source_asset:
-            continue
-
-        matches = match_assets(df, source_asset)
-
-        for idx in df.index[matches]:
-            df.at[idx, "environmental_impact_origin"] = append_value(df.at[idx, "environmental_impact_origin"], impact.impact_origin)
-            df.at[idx, "environmental_impact_type"] = append_value(df.at[idx, "environmental_impact_type"], impact.impact_type)
-            df.at[idx, "environmental_impact_amount"] = append_value(df.at[idx, "environmental_impact_amount"], impact.amount)
-            df.at[idx, "environmental_impact_unit"] = append_value(df.at[idx, "environmental_impact_unit"], impact.unit)
-
-    # SECONDARY INFRASTRUCTURE IMPACTS
-    for impact in infrastructure_impacts:
-        source_asset = normalize_asset(impact.source_asset)
-
-        if not source_asset:
-            continue
-
-        impact_target_asset = impact.target_asset
-
-        matches = match_assets(df, source_asset)
-
-        for idx in df.index[matches]:
-            df.at[idx, "secondary_infrastructure_asset"] = append_value(df.at[idx, "secondary_infrastructure_asset"], impact_target_asset)
-    # Remove helper column
-    df = df.drop(columns="_asset_normalized")
-
+    for key, columns in IMPACT_COLUMNS.items():
+        for column in columns:
+            df[column] = ""
+        for case_index, impact in data.get(key, []) or []:
+            for column, field in columns.items():
+                df.at[case_index, column] = append_value(df.at[case_index, column], getattr(impact, field))
     return df
 
 
 def result_to_dataframe(result: dict) -> pd.DataFrame:
     """Records (one row per infrastructure case incl. its cascading impacts) of the final graph state of LlmExtract.extract()"""
+    from src.models.schemas import CascadingImpactDetection
+
     df_resp = impacts_to_dataframe(result).replace("; ", ", ", regex=True)
-    df_resp["has_cascading_impacts"] = result.get("has_cascading_impacts", []).has_cascading_impacts
+    # detection of each cascading impact type: one value per infrastructure case, in the same order as the records (None: no valid answer)
+    for column in CascadingImpactDetection.model_fields:
+        detections = result.get(column) or []
+        df_resp[column] = detections if len(detections) == len(df_resp) else [None] * len(df_resp)
     df_resp["assets_org"] = result.get("assets_org", []).cases  # backup to see if assets/loc/dam where modified in CascaImpactExtraction
     return df_resp

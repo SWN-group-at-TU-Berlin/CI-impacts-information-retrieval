@@ -7,13 +7,13 @@ __author__ = "Anna Buch, TU Berlin"
 __email__ = "anna.buch@tu-berlin.de"
 
 import ast
+from functools import partial
 from typing import Literal
 
 from langchain_core.messages import HumanMessage
 from langgraph.graph import END, StateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.types import Send
-from pydantic import BaseModel
 
 from src.models.prompts import *  # noqa: F403  prompts of the graph nodes
 from src.models.schemas import *  # noqa: F403  output schemas and GraphState
@@ -152,159 +152,84 @@ def determine_infrastructure_case(state):
     return {"is_infrastructure_case": result.is_infrastructure_case}
 
 
-def detect_cascade(state) -> GraphState:
-    class CascadingImpactDetection(BaseModel):
-        has_cascading_impacts: bool
+MAX_DETECTION_ATTEMPTS = 3
 
-    llm_structured = structured_llm(CascadingImpactDetection)
-    result = None
-    while not result:
-        result = llm_structured.invoke(
-            [
-                HumanMessage(
-                    content=prompt_has_cascade.format(
-                        text=state["text"],
-                        ci_damages=state["infrastructure_cases"].cases,
-                    )
-                )
-            ]
-        )
-    print("has_cascading_impacts", result)
-
-    return {"has_cascading_impacts": result}
+# extraction node of each cascading impact type -> its detection (field of CascadingImpactDetection, also the key in GraphState)
+CASCADE_TYPES = {
+    "economic_impacts": "has_economic_impacts",
+    "societal_impacts": "has_societal_impacts",
+    "environmental_impacts": "has_environmental_impacts",
+    "secondary_infrastructure_impacts": "has_secondary_infrastructure_impacts",
+}
 
 
-def extract_economic_impacts(state: GraphState) -> GraphState:
-    print("state[infrastructure_cases]", state["ci_damages"])
-
-    class EconomicImpacts(BaseModel):
-        impacts: list[EconomicImpact]  # any number: empty if none is mentioned, several per asset possible (matched by source_asset)
-
-    llm_structured = structured_llm(EconomicImpacts)
-
-    result = llm_structured.invoke(
-        [
-            HumanMessage(
-                content=economic_impact_prompt.format(
-                    text=state["text"],
-                    ci_damages=state["ci_damages"],
-                )
-            )
-        ]
-    )
-
-    try:
-        print("economic impacts", result.impacts)
-        return {"economic_impacts": result.impacts}
-    except:
-        return {"economic_impacts": None}
+def format_ci_damage(case) -> str:
+    """One infrastructure case as given to the cascade detection, e.g. 'infrastructure_type="roads", location="Berlin", damage="inundation"'"""
+    fields = ("infrastructure_type", "infrastructure_name", "location", "damage")
+    return ", ".join(f'{field}="{getattr(case, field)}"' for field in fields if getattr(case, field, None))
 
 
-def extract_infrastructure_impacts(state: GraphState) -> GraphState:
-    class SecondaryInfrastructureImpacts(BaseModel):
-        impacts: list[SecondaryInfrastructureImpact]  # any number: empty if none is mentioned, several per asset possible (matched by source_asset)
-
-    llm_structured = structured_llm(SecondaryInfrastructureImpacts)
-
-    result = llm_structured.invoke(
-        [
-            HumanMessage(
-                content=infrastructure_impact_prompt.format(
-                    text=state["text"],
-                    ci_damages=state["ci_damages"],
-                )
-            )
-        ]
-    )
-
-    try:
-        print("secondary_infrastructure_impacts", result)
-        return {"secondary_infrastructure_impacts": result.impacts}
-    except:
-        return {"secondary_infrastructure_impacts": None}
+def detect_cascade(state, flag: str) -> GraphState:
+    """Detection node of one cascading impact type (e.g. flag='has_societal_impacts', bound with functools.partial in build_graph()),
+    started by Send() from route_cascade_detections(). Zero-shot question per infrastructure case (record of infrastructure_type, location
+    and damage), one LLM call per case. Returns {flag: [True/False per case]}, None for a case without valid answer after MAX_DETECTION_ATTEMPTS.
+    """
+    llm_structured = structured_llm(detection_schema(flag))
+    detections = []
+    for case in state["ci_damages"]:
+        messages = [HumanMessage(content=prompt_has_cascade.format(question=cascade_question(flag), text=state["text"], ci_damage=format_ci_damage(case)))]
+        result = None
+        for _ in range(MAX_DETECTION_ATTEMPTS):
+            result = llm_structured.invoke(messages)
+            if result is not None:
+                break
+        detections.append(getattr(result, flag) if result is not None else None)
+    print(flag, list(zip(map(format_ci_damage, state["ci_damages"]), detections)))
+    return {flag: detections}
 
 
-def extract_societal_impacts(state: GraphState) -> GraphState:
-    class SocietalImpacts(BaseModel):
-        impacts: list[SocietalImpact]  # any number: empty if none is mentioned, several per asset possible (matched by source_asset)
-
-    llm_structured = structured_llm(SocietalImpacts)
-
-    result = llm_structured.invoke(
-        [
-            HumanMessage(
-                content=societal_impact_prompt.format(
-                    text=state["text"],
-                    ci_damages=state["ci_damages"],
-                )
-            )
-        ]
-    )
-
-    try:
-        print("societal_impacts", result)
-        return {"societal_impacts": result.impacts}
-    except:
-        return {"societal_impacts": None}
+# extraction node of each cascading impact type -> structured output and prompt
+CASCADE_EXTRACTORS = {
+    "economic_impacts": (EconomicImpacts, economic_impact_prompt),
+    "societal_impacts": (SocietalImpacts, societal_impact_prompt),
+    "environmental_impacts": (EnvironmentalImpacts, environmental_impact_prompt),
+    "secondary_infrastructure_impacts": (SecondaryInfrastructureImpacts, infrastructure_impact_prompt),
+}
 
 
-def extract_environmental_impacts(state: GraphState) -> GraphState:
-    class EnvironmentalImpacts(BaseModel):
-        impacts: list[EnvironmentalImpact]  # any number: empty if none is mentioned, several per asset possible (matched by source_asset)
-
-    llm_structured = structured_llm(EnvironmentalImpacts)
-
-    result = llm_structured.invoke(
-        [
-            HumanMessage(
-                content=environmental_impact_prompt.format(
-                    text=state["text"],
-                    ci_damages=state["ci_damages"],
-                )
-            )
-        ]
-    )
-
-    try:
-        print("environmental_impacts", result)
-        return {"environmental_impacts": result.impacts}
-    except:
-        return {"environmental_impacts": None}
+def extract_cascade(state, node: str) -> GraphState:
+    """Extraction node of one cascading impact type (node bound with functools.partial in build_graph()) for ONE infrastructure case,
+    started by Send() from route_cascade_extraction(). The TEXT is the whole chunk, CI_DAMAGES only this case.
+    Returns {node: [(case index, impact), ...]}, empty if no impact or no valid answer.
+    """
+    schema, prompt = CASCADE_EXTRACTORS[node]
+    result = structured_llm(schema).invoke([HumanMessage(content=prompt.format(text=state["text"], ci_damages=state["ci_damages"]))])
+    impacts = result.impacts if result is not None else []
+    print(node, format_ci_damage(state["ci_damages"][0]), impacts)
+    return {node: [(state["case_index"], impact) for impact in impacts]}
 
 
-def route_cascading_impacts(state: GraphState):
-    """If cascading impacts exists, extract them"""
+def route_cascade_detections(state: GraphState):
+    """Start the detection of the four cascading impact types in parallel, END if there are no infrastructure cases"""
+    cases = state["infrastructure_cases"].cases
+    if not cases:
+        return END
+    return [Send(f"detect_{node}", {"text": state["text"], "ci_damages": cases}) for node in CASCADE_TYPES]
 
-    return [
-        Send(
-            "economic_impacts",
-            {
-                "text": state["text"],
-                "ci_damages": state["infrastructure_cases"].cases,
-            },
-        ),
-        Send(
-            "societal_impacts",
-            {
-                "text": state["text"],
-                "ci_damages": state["infrastructure_cases"].cases,
-            },
-        ),
-        Send(
-            "secondary_infrastructure_impacts",
-            {
-                "text": state["text"],
-                "ci_damages": state["infrastructure_cases"].cases,
-            },
-        ),
-        Send(
-            "environmental_impacts",
-            {
-                "text": state["text"],
-                "ci_damages": state["infrastructure_cases"].cases,
-            },
-        ),
+
+def route_cascade_extraction(state: GraphState, node: str, flag: str):
+    """Route after the detection of one cascading impact type (node and flag bound with functools.partial in build_graph()):
+    one extraction per infrastructure case for which the type was detected (True) or the detection has no valid answer (None),
+    END if it was rejected (False) for all of them.
+    """
+    cases = state["infrastructure_cases"].cases
+    detections = state.get(flag) or [None] * len(cases)
+    sends = [
+        Send(node, {"text": state["text"], "ci_damages": [case], "case_index": case_index})
+        for case_index, (case, detected) in enumerate(zip(cases, detections))
+        if detected is not False
     ]
+    return sends or END
 
 
 ###########################################################################
@@ -328,11 +253,10 @@ def build_graph(llm_extract):
     builder.add_node("assets", extract_assets)
     builder.add_node("tools", ToolNode(llm_extract.tools))
     builder.add_node("extract_asset_information", extract_asset_information)
-    builder.add_node("detect_cascading_impacts", detect_cascade)
-    builder.add_node("economic_impacts", extract_economic_impacts)
-    builder.add_node("societal_impacts", extract_societal_impacts)
-    builder.add_node("secondary_infrastructure_impacts", extract_infrastructure_impacts)
-    builder.add_node("environmental_impacts", extract_environmental_impacts)
+    for node, flag in CASCADE_TYPES.items():
+        builder.add_node(f"detect_{node}", partial(detect_cascade, flag=flag))
+    for node in CASCADE_EXTRACTORS:
+        builder.add_node(node, partial(extract_cascade, node=node))
 
     # Set arcs
     builder.set_entry_point("is_infrastructure_case")
@@ -340,7 +264,9 @@ def build_graph(llm_extract):
     builder.add_conditional_edges("assets", should_continue, ["tools", "extract_asset_information"])
     builder.add_edge("tools", "extract_asset_information")
     # Cascading-impacts
-    builder.add_edge("extract_asset_information", "detect_cascading_impacts")
-    builder.add_conditional_edges("detect_cascading_impacts", route_cascading_impacts)
+    # each impact type: detection per infrastructure case (parallel, Send) -> extraction of the detected cases only
+    builder.add_conditional_edges("extract_asset_information", route_cascade_detections, [f"detect_{node}" for node in CASCADE_TYPES] + [END])
+    for node, flag in CASCADE_TYPES.items():
+        builder.add_conditional_edges(f"detect_{node}", partial(route_cascade_extraction, node=node, flag=flag), [node, END])
 
     return llm_extract.compile(builder)

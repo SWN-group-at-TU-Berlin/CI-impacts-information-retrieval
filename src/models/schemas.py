@@ -6,11 +6,12 @@ the record columns to these schemas for the LLM-as-a-judge (JUDGE_FIELD_SCHEMA)
 __author__ = "Anna Buch, TU Berlin"
 __email__ = "anna.buch@tu-berlin.de"
 
+import operator
 import typing
-from typing import Literal
+from typing import Annotated, Literal
 
 from langgraph.graph import MessagesState
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, create_model, field_validator
 
 import src.postprocess as pp
 
@@ -171,7 +172,7 @@ class SocietalImpact(BaseModel):
             "Category of the societal impact: "
             "'evacuation_or_displacement' (people or households evacuated, displaced, relocated or made homeless); "
             "'loss_of_critical_service_or_inaccessibility' (people, households or communities without electricity, water, gas, heating or telecommunication, without access to healthcare, schools or other essential services or facilities, or communities isolated or cut off); "
-            "'disruption_of_mobility' (people, passengers or commuters unable to travel, stranded or with disrupted journeys); "
+            "'disruption_of_mobility' (people, passengers or commuters unable to travel due to disrupted or affected infrastructure, stranded or with disrupted journeys); "
             "'other_affected_population' (any other explicitly reported consequence for people, households or communities, e.g. generally affected people or disrupted living conditions, missing people, fatalities)."
         ),
     )
@@ -332,6 +333,77 @@ class InfrastructureCases(BaseModel):
     cases: list[InfrastructureCase]
 
 
+def _definition(model: type[BaseModel], field: str) -> str:
+    return model.model_fields[field].description
+
+
+class CascadingImpactDetection(BaseModel):
+    """Zero-shot questions whether ONE infrastructure case (infrastructure_type, location, damage) causes a type of cascading impact.
+    Each field is asked separately in its own detection node (detection_schema(), src/models/graph.py), which activates the extraction of this type.
+    The questions reuse the definitions of the impact schemas (impact_origin categories), so that detection and extraction use the same
+    boundaries. The keyword lists of the field_validators (e.g. SOCIETAL_ORIGIN_KEYWORDS) are not used: they are substring fallbacks
+    for coercing free text (e.g. 'without', 'supply'), not definitions.
+    """
+
+    has_economic_impacts: bool = Field(
+        description=(
+            "Does the TEXT report an economic impact (cost, loss or other economic consequence) caused by the damage of the infrastructure in CI_DAMAGE? "
+            + _definition(EconomicImpact, "impact_origin")
+            # impact_origin of EconomicImpact defines only 2 of its 3 categories, the impact types also cover 'other_costs_or_losses'
+            + " "
+            + _definition(EconomicImpact, "impact_type")
+        )
+    )
+    has_societal_impacts: bool = Field(
+        description=(
+            "Does the TEXT report a non-monetary consequence for people, households, communities or their access to services caused by the damage of the infrastructure in CI_DAMAGE? "
+            + _definition(SocietalImpact, "impact_origin")
+            + " "
+            + _definition(SocietalImpact, "impact_type")
+            + " A disrupted infrastructure or service itself is no societal impact, unless the TEXT states its consequence for people (e.g. residents unable to travel due to disrupted infrastructure service)."
+        )
+    )
+    has_environmental_impacts: bool = Field(
+        description=(
+            "Does the TEXT report a consequence for the natural environment caused by the damage of the infrastructure in CI_DAMAGE? "
+            + _definition(EnvironmentalImpact, "impact_origin")
+            + " "
+            + _definition(EnvironmentalImpact, "impact_type")
+            + ". Flooding caused by the natural hazard itself is no environmental impact of the infrastructure."
+        )
+    )
+    has_secondary_infrastructure_impacts: bool = Field(
+        description=(
+            "Does the TEXT report that another infrastructure asset or service is affected as a consequence of the damage of the infrastructure in CI_DAMAGE? "
+            + _definition(SecondaryInfrastructureImpact, "target_asset")
+            + " It must be a different asset or service than the infrastructure_type in CI_DAMAGE."
+        )
+    )
+
+
+def detection_schema(flag: str) -> type[BaseModel]:
+    """Structured output of the detection node of one cascading impact type: only this question (field) of CascadingImpactDetection"""
+    return create_model(f"Detection_{flag}", **{flag: (bool, CascadingImpactDetection.model_fields[flag])})
+
+
+# structured output of the extraction nodes of the cascading impacts (one call per infrastructure case):
+# any number of impacts, empty if none is mentioned
+class EconomicImpacts(BaseModel):
+    impacts: list[EconomicImpact]
+
+
+class SocietalImpacts(BaseModel):
+    impacts: list[SocietalImpact]
+
+
+class EnvironmentalImpacts(BaseModel):
+    impacts: list[EnvironmentalImpact]
+
+
+class SecondaryInfrastructureImpacts(BaseModel):
+    impacts: list[SecondaryInfrastructureImpact]
+
+
 class GraphState(MessagesState):  # TypedDict
     text: str
     is_infrastructure_case: bool
@@ -339,11 +411,16 @@ class GraphState(MessagesState):  # TypedDict
     infrastructure_cases: InfrastructureCases
 
     # cascades
-    has_cascading_impacts: bool
-    economic_impacts: list[EconomicImpact]
-    secondary_infrastructure_impacts: list[SecondaryInfrastructureImpact]
-    societal_impacts: list[SocietalImpact]
-    environmental_impacts: list[EnvironmentalImpact]
+    # detection per cascading impact type (fields of CascadingImpactDetection): one value per infrastructure case (same order), None if no valid answer
+    has_economic_impacts: list[bool | None]
+    has_societal_impacts: list[bool | None]
+    has_environmental_impacts: list[bool | None]
+    has_secondary_infrastructure_impacts: list[bool | None]
+    # (case index, impact) per extracted impact: each infrastructure case is extracted in its own (parallel) call, the reducer joins the lists
+    economic_impacts: Annotated[list[tuple[int, EconomicImpact]], operator.add]
+    secondary_infrastructure_impacts: Annotated[list[tuple[int, SecondaryInfrastructureImpact]], operator.add]
+    societal_impacts: Annotated[list[tuple[int, SocietalImpact]], operator.add]
+    environmental_impacts: Annotated[list[tuple[int, EnvironmentalImpact]], operator.add]
 
 
 # record column -> field of the extraction schema (pydantic class) whose definition is given to the judge

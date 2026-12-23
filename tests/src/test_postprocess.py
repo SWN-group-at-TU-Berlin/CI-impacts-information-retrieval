@@ -123,6 +123,11 @@ def postprocessor():
     return pp.Postprocessor(load_ci_patterns())
 
 
+# detections of LLM-extractor for all cascading impact types of a record
+CONFIRMED = {flag: True for flag in pp.Postprocessor.CASCADE_FLAGS}
+UNCONFIRMED = {flag: False for flag in pp.Postprocessor.CASCADE_FLAGS}
+
+
 def make_records(*records):
     """Records as returned by the pipeline, incl. a column with unhashable objects"""
     default = {
@@ -137,7 +142,7 @@ def make_records(*records):
         "societal_impact_type": None,
         "societal_impact_amount": None,
         "secondary_infrastructure_asset": None,
-        "has_cascading_impacts": False,
+        **UNCONFIRMED,
         "assets_org": InfrastructureCase(is_infrastructure_case=True, infrastructure_type="roads"),
         "chunk_text": "text",
     }
@@ -161,11 +166,11 @@ def test_postprocessor_missing_values_and_amounts(postprocessor):
 def test_postprocessor_splits_combined_entries_without_mixing_rows(postprocessor):
     df, _ = postprocessor.run(
         make_records(
-            {"infrastructure_type": "road and rail network", "location": "Bonn to Koblenz", "has_cascading_impacts": True},
+            {"infrastructure_type": "road and rail network", "location": "Bonn to Koblenz", **CONFIRMED},
             {"location": "close to Sinzig"},
         )
     )
-    assert df[["infrastructure_type", "location", "has_cascading_impacts"]].values.tolist() == [
+    assert df[["infrastructure_type", "location", "has_economic_impacts"]].values.tolist() == [
         ["road network", "Bonn", True],
         ["rail network", "Bonn", True],
         ["road network", "Koblenz", True],
@@ -243,7 +248,7 @@ def test_postprocessor_cascading_impacts(postprocessor):
             {"secondary_infrastructure_asset": "electricity, roads"},
             {"location": "Bonn", "economic_impact_origin": "repair_recovery_cost", "economic_impact_amount": "5 million"},
             {"location": "Bonn", "societal_impact_type": "people, people", "societal_impact_amount": "3,400"},
-        ).assign(has_cascading_impacts=True)
+        ).assign(**CONFIRMED)
     )
     assert df["secondary_infrastructure_asset"].iloc[0] == "electricity"
     assert df["secondary_infrastructure_sector"].iloc[0] == "Energy"
@@ -277,29 +282,32 @@ def test_postprocessor_does_not_change_the_input_and_handles_no_remaining_record
 
 
 def test_postprocessor_drops_missing_values_in_combined_entries(postprocessor):
-    record = {"economic_impact_type": "repair cost, none", "economic_impact_origin": "repair_recovery_cost", "has_cascading_impacts": True}
+    record = {"economic_impact_type": "repair cost, none", "economic_impact_origin": "repair_recovery_cost", **CONFIRMED}
     df, _ = postprocessor.run(make_records(record))
     assert df[["economic_impact_type", "economic_impact_origin"]].values.tolist() == [["repair cost", "repair_recovery_cost"]]
 
 
-def test_postprocessor_clears_only_unconfirmed_cascades(postprocessor):
-    cascade = {
-        "infrastructure_amount": "20",
-        "economic_impact_type": "repair cost, price increase",
-        "economic_impact_unit": "EUR",
-        "environmental_impact_type": "soil",
-        "secondary_infrastructure_asset": "electricity",
-    }
-    df, _ = postprocessor.run(make_records({**cascade, "has_cascading_impacts": False}, {**cascade, "location": "Bonn", "has_cascading_impacts": True}))
-    assert df["location"].tolist() == ["Berlin", "Bonn", "Bonn"]
-    cascade_columns = [c for c in df.columns if c.startswith(pp.Postprocessor.CASCADE_PREFIXES)]
-    assert df.loc[0, cascade_columns].isna().all()
-    assert df.loc[0, ["infrastructure_type", "infrastructure_amount", "damage"]].tolist() == ["roads", "20", "inundation"]  # direct impact is kept
-    assert df["economic_impact_type"].iloc[1:].tolist() == ["repair cost", "price increase"]
-    assert df["secondary_infrastructure_group"].iloc[1:].notna().all()
+def test_postprocessor_keeps_confirmed_cascades(postprocessor):
+    cascade = {"infrastructure_amount": "20", "economic_impact_type": "repair cost, price increase", "secondary_infrastructure_asset": "electricity"}
+    df, _ = postprocessor.run(make_records({**cascade, **UNCONFIRMED}, {**cascade, "location": "Bonn", **CONFIRMED}))
+    assert df["location"].tolist() == ["Berlin", "Berlin", "Bonn", "Bonn"]  # cascading impacts are not cleared by the postprocessing
+    assert df["economic_impact_type"].tolist() == ["repair cost", "price increase"] * 2
 
     assert postprocessor.keep_confirmed_cascades(df)["location"].tolist() == ["Bonn", "Bonn"]
     assert postprocessor.keep_confirmed_cascades(pd.DataFrame()).empty
+    # records with at least one type detected as True or without valid answer (None), also as loaded from csv
+    some = {**UNCONFIRMED, "has_economic_impacts": "True"}
+    none = {**UNCONFIRMED, "has_societal_impacts": None, "location": "Bonn"}
+    rejected = {**UNCONFIRMED, "has_secondary_infrastructure_impacts": "False", "location": "Cologne"}
+    assert postprocessor.keep_confirmed_cascades(make_records(some, none, rejected))["location"].tolist() == ["Berlin", "Bonn"]
+    from_csv = make_records(none).assign(has_societal_impacts=np.nan)  # None saved as empty cell
+    assert len(postprocessor.keep_confirmed_cascades(from_csv)) == 1
+
+
+def test_postprocessor_cascade_flags_are_the_detected_types():
+    from src.models.schemas import CascadingImpactDetection
+
+    assert list(pp.Postprocessor.CASCADE_FLAGS) == list(CascadingImpactDetection.model_fields)
 
 
 def test_postprocessor_groups_only_with_ci_type_patterns():

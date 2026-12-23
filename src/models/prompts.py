@@ -9,6 +9,7 @@ __email__ = "anna.buch@tu-berlin.de"
 from langchain_core.prompts import ChatPromptTemplate
 
 import src.postprocess as pp
+from src.models.schemas import CascadingImpactDetection
 
 # #### LangGraph prompts
 
@@ -130,51 +131,51 @@ INFRASTRUCTURE ENTITIES DETECTED BY NER: {entities}
 # Cascading impacts (subagents)
 ###########################################################################
 
+
+def cascade_question(flag: str) -> str:
+    """Zero-shot question with the definition of one cascading impact type (field description of CascadingImpactDetection), for prompt_has_cascade"""
+    return CascadingImpactDetection.model_fields[flag].description
+
+
+# zero-shot, ONE question (cascading impact type) for ONE infrastructure case (record of infrastructure_type, location and damage),
+# see the detection nodes in src/models/graph.py. QUESTION before TEXT and CI_DAMAGE: same prompt prefix for all cases of a type (prefix caching)
 prompt_has_cascade = ChatPromptTemplate.from_messages(
     [
         (
             "system",
             """
-Determine whether the TEXT mentions that an affected infrastructure causes one or multiple cascading impacts, i.e. if a affected infrastructure (e.g. through damage, disruption, failure or limited operability) causes downstream impacts.
+You are a classifier of cascading impacts of damaged critical infrastructure.
 
-A downstream impact occurs when:
-1. an infrastructure asset (CI_DAMAGES) is damaged through disruption, structural damage, failure or limited operability, AND
-2. that damage (CI_DAMAGES) causes a further negative impact on another asset, service, economic activity, population, or system.
+You get a QUESTION about one type of cascading impact, a TEXT and ONE infrastructure damage (CI_DAMAGE) extracted from this TEXT.
+Decide whether the TEXT reports that the damage, disruption, failure or limited operability of the infrastructure in CI_DAMAGE causes at least one impact of the type described in the QUESTION.
 
-Examples:
+------------------------------------------------------------
+RULES
+------------------------------------------------------------
 
-Text: The flooding caused damaged railways with costs of more than 5 billion EUR.
-- damaged railways → economic costs
+1. Answer with true or false.
 
-Text: The flooding caused damaged railways that disrupted the transportation of products.
-- damaged railways → transportation disruption
+2. Only consider impacts caused by the infrastructure in CI_DAMAGE. Impacts caused by other infrastructure mentioned in the TEXT, or directly by the natural hazard, do not count.
 
-Text: The flooding damaged the electricity infrastructure. As a result more than 500 households experienced an power outage for 1 day.
-- damaged electricity infrastructure → power outage
+3. The damage in CI_DAMAGE itself is NOT a cascading impact.
 
-Text: The flooding damaged the electricity infrastructure. As a result, more 100 households were without electricity.
-- damaged electricity infrastructure → 100 households without electricity
+4. Only consider impacts explicitly stated or clearly described in the TEXT. Do NOT infer impacts that are merely plausible.
 
-Text: The flooding caused damaged roads that disrupted the supply-chains of many companies.
-- flooded roads → supply-chain disruption
+5. A numerical value is NOT required: qualitative statements count as well.
 
-Text: The flooding lead to bridges failures, isolating communities living in the suburbs of the city.
-- bridge failures → isolation of communities
+------------------------------------------------------------
+QUESTION
+------------------------------------------------------------
 
-
-Do NOT classify the original infrastructure damage (CI_DAMAGES) itself as a cascading impact.
-
-
+{question}
 """,
         ),
         (
             "human",
             """
-
 TEXT: {text}
 
-CI_DAMAGES: {ci_damages}
-
+CI_DAMAGE: {ci_damage}
 """,
         ),
     ]

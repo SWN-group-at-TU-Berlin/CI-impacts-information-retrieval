@@ -154,7 +154,10 @@ def test_build_graph_compiles_with_ner_tool():
         "assets",
         "tools",
         "extract_asset_information",
-        "detect_cascading_impacts",
+        "detect_economic_impacts",
+        "detect_societal_impacts",
+        "detect_environmental_impacts",
+        "detect_secondary_infrastructure_impacts",
         "economic_impacts",
         "societal_impacts",
         "secondary_infrastructure_impacts",
@@ -192,17 +195,105 @@ def test_prompts_ask_for_road_names():
     assert any("road type" in rule for rule in pr.JUDGE_EXTRA_RULES["infrastructure_type"])
 
 
-@pytest.mark.parametrize(
-    "source_asset, expected",
-    [
-        ("highway", [True, False, False]),  # type of the record
-        ("the A1 highway", [True, False, False]),  # name of the record
-        ("N322 roads", [False, True, False]),  # one of several names
-        ("A11 highway", [False, False, False]),
-        ("bridges", [False, False, True]),
-    ],
-)
-def test_match_assets_by_type_or_name(source_asset, expected):
-    df = pd.DataFrame({"infrastructure_type": ["highway", "roads", "bridges"], "infrastructure_name": ["A1", "N3, N322 and N332", None]})
-    df["_asset_normalized"] = df["infrastructure_type"].apply(le.normalize_asset)
-    assert le.match_assets(df, le.normalize_asset(source_asset)).tolist() == expected
+def _cases():
+    from src.models.schemas import InfrastructureCase
+
+    return [
+        InfrastructureCase(is_infrastructure_case=True, infrastructure_type="roads", location="Bonn", damage="flooded"),
+        InfrastructureCase(is_infrastructure_case=True, infrastructure_type="bridge", location="Ahr", damage="collapsed"),
+    ]
+
+
+def test_detect_cascade_asks_one_question_per_infrastructure_case(monkeypatch):
+    from src.models import graph as lg
+    from src.models.schemas import detection_schema
+
+    schema = detection_schema("has_societal_impacts")
+    answers = [schema(has_societal_impacts=True), None, None, None]  # 2nd case: no valid answer within MAX_DETECTION_ATTEMPTS
+    prompts = []
+
+    def invoke(messages):
+        prompts.append(messages[0].content)
+        return answers.pop(0)
+
+    monkeypatch.setattr(lg, "structured_llm", lambda schema: SimpleNamespace(invoke=invoke))
+    state = lg.detect_cascade({"text": "text", "ci_damages": _cases()}, flag="has_societal_impacts")
+
+    assert state == {"has_societal_impacts": [True, None]}
+    assert len(prompts) == 1 + lg.MAX_DETECTION_ATTEMPTS
+    assert 'CI_DAMAGE: infrastructure_type="roads", location="Bonn", damage="inundation"' in prompts[0]
+    assert "non-monetary consequence for people" in prompts[0]  # only the question of this type
+    assert "natural environment" not in prompts[0]
+
+
+def test_cascade_routing_extracts_only_detected_cases():
+    from langgraph.graph import END
+
+    from src.models import graph as lg
+    from src.models.schemas import InfrastructureCases
+
+    state = {"text": "text", "infrastructure_cases": InfrastructureCases(cases=_cases())}
+    sends = lg.route_cascade_detections(state)
+    assert [send.node for send in sends] == ["detect_economic_impacts", "detect_societal_impacts", "detect_environmental_impacts", "detect_secondary_infrastructure_impacts"]
+    assert lg.route_cascade_detections({**state, "infrastructure_cases": InfrastructureCases(cases=[])}) == END
+
+    # one extraction per case detected as True or without valid detection (None), with only this case
+    sends = lg.route_cascade_extraction({**state, "has_societal_impacts": [None, True]}, node="societal_impacts", flag="has_societal_impacts")
+    assert [(send.node, send.arg["case_index"], [c.infrastructure_type for c in send.arg["ci_damages"]]) for send in sends] == [
+        ("societal_impacts", 0, ["roads"]),
+        ("societal_impacts", 1, ["bridge"]),
+    ]
+    sends = lg.route_cascade_extraction({**state, "has_societal_impacts": [False, None]}, node="societal_impacts", flag="has_societal_impacts")
+    assert [send.arg["case_index"] for send in sends] == [1]
+    assert lg.route_cascade_extraction({**state, "has_societal_impacts": [False, False]}, node="societal_impacts", flag="has_societal_impacts") == END
+
+
+def test_cascade_part_of_graph_assigns_impacts_to_their_case(monkeypatch):
+    """Detection and extraction nodes with the edges of build_graph(): parallel calls per case, impacts joined by the reducers of GraphState"""
+    from functools import partial
+
+    from langgraph.graph import END, StateGraph
+
+    from src.models import graph as lg
+    from src.models.schemas import GraphState, InfrastructureCase, InfrastructureCases, SocietalImpact
+
+    # same infrastructure type twice: the impact of the Bonn roads must not be assigned to the Cologne roads
+    cases = [
+        InfrastructureCase(is_infrastructure_case=True, infrastructure_type="roads", location="Bonn", damage="flooded"),
+        InfrastructureCase(is_infrastructure_case=True, infrastructure_type="roads", location="Cologne", damage="flooded"),
+    ]
+
+    def fake_structured_llm(schema):
+        fields = list(schema.model_fields)
+        if fields != ["impacts"]:  # detection: only societal impacts of the Bonn roads
+            flag = fields[0]
+            return SimpleNamespace(invoke=lambda messages: schema(**{flag: flag == "has_societal_impacts" and "Bonn" in messages[0].content.split("CI_DAMAGE:")[-1]}))
+        impact = SocietalImpact(source_asset="roads", impact_type="residents", amount="200")
+        return SimpleNamespace(invoke=lambda messages: schema(impacts=[impact] if schema.__name__ == "SocietalImpacts" else []))
+
+    monkeypatch.setattr(lg, "structured_llm", fake_structured_llm)
+    builder = StateGraph(GraphState)
+    builder.add_node("start", lambda state: {"infrastructure_cases": InfrastructureCases(cases=cases), "assets_org": InfrastructureCases(cases=cases)})
+    for node, flag in lg.CASCADE_TYPES.items():
+        builder.add_node(f"detect_{node}", partial(lg.detect_cascade, flag=flag))
+        builder.add_node(node, partial(lg.extract_cascade, node=node))
+        builder.add_conditional_edges(f"detect_{node}", partial(lg.route_cascade_extraction, node=node, flag=flag), [node, END])
+    builder.set_entry_point("start")
+    builder.add_conditional_edges("start", lg.route_cascade_detections, [f"detect_{node}" for node in lg.CASCADE_TYPES] + [END])
+    result = builder.compile().invoke({"text": "The flooded roads in Bonn left 200 residents unable to travel. Roads in Cologne were flooded."})
+
+    assert result["has_societal_impacts"] == [True, False]
+    assert [case_index for case_index, _ in result["societal_impacts"]] == [0]
+    df = le.result_to_dataframe(result)
+    assert df[["location", "societal_impact_type", "societal_impact_amount"]].values.tolist() == [["Bonn", "people", "200"], ["Cologne", "", ""]]
+
+
+def test_result_to_dataframe_has_one_detection_per_type_and_case():
+    from src.models.schemas import InfrastructureCases
+
+    cases = InfrastructureCases(cases=_cases())
+    result = {"infrastructure_cases": cases, "assets_org": cases, "has_societal_impacts": [True, None], "has_economic_impacts": [False, None]}
+    df = le.result_to_dataframe(result)
+    assert df[["has_societal_impacts", "has_economic_impacts"]].values.tolist() == [[True, False], [None, None]]
+    assert "has_cascading_impacts" not in df.columns
+    assert df["has_environmental_impacts"].isna().all()  # type not detected (e.g. older graph results)

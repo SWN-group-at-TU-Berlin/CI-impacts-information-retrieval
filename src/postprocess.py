@@ -327,7 +327,8 @@ class Postprocessor:
 
     MISSING_VALUES = ("", "nan", "none")
     AMOUNT_COLUMNS = ("infrastructure_amount", "economic_impact_amount", "societal_impact_amount")
-    CASCADE_PREFIXES = ("economic_impact_", "societal_impact_", "environmental_impact_", "secondary_infrastructure_")
+    # columns of LLM-extractor's detection whether the record has a type of cascading impact (fields of CascadingImpactDetection in src/models/schemas.py)
+    CASCADE_FLAGS = ("has_economic_impacts", "has_societal_impacts", "has_environmental_impacts", "has_secondary_infrastructure_impacts")
     # columns of the cascading impacts which can hold several comma-separated values
     CASCADE_LIST_COLUMNS = (
         "economic_impact_origin",
@@ -383,7 +384,6 @@ class Postprocessor:
         df = self.clean_damages(df)
 
         # cascading impacts, the secondary CI are grouped at the end to match the final asset
-        df = self.clear_unconfirmed_cascades(df)
         df = self.split_cascading_impacts(df)
         df = self.clear_inconsistent_cascades(df)
         df = self.group_ci(df, "secondary_infrastructure_asset", "secondary_infrastructure")
@@ -472,16 +472,6 @@ class Postprocessor:
             return df
         return df.assign(damage=df["damage"].map(lambda x: x.replace("(s)", "s") if isinstance(x, str) else x))
 
-    def clear_unconfirmed_cascades(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Set all cascading impacts to NaN if LLM-extractor did not confirm them (has_cascading_impacts is False), the direct impact is kept"""
-        if "has_cascading_impacts" not in df.columns:
-            return df
-        df = df.copy()
-        is_unconfirmed = df["has_cascading_impacts"].astype(str).str.lower() == "false"  # as string, e.g. if loaded from csv
-        for column in [c for c in df.columns if c.startswith(self.CASCADE_PREFIXES)]:
-            df[column] = df[column].astype(object).mask(is_unconfirmed, np.nan)
-        return df
-
     def split_cascading_impacts(self, df: pd.DataFrame) -> pd.DataFrame:
         """One row per comma-separated economic, societal and secondary infrastructure impact"""
         for column in self.CASCADE_LIST_COLUMNS:
@@ -509,10 +499,15 @@ class Postprocessor:
         return df
 
     def keep_confirmed_cascades(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Records for which LLM-extractor confirmed cascading impacts. Not part of run(), as it also removes records with only direct impacts."""
-        if "has_cascading_impacts" not in df.columns:  # e.g. no records extracted
+        """Records for which LLM-extractor confirmed at least one type of cascading impacts (e.g. has_societal_impacts is True) or gave no valid
+        answer (None), i.e. records whose cascading impacts were extracted. Not part of run(), as it also removes records with only direct impacts.
+        """
+        flags = self._existing(df, self.CASCADE_FLAGS)
+        if not flags:  # e.g. no records extracted
             return df.iloc[0:0]
-        return df[df["has_cascading_impacts"].astype(str).str.lower() == "true"].reset_index(drop=True)
+        # compared as string, e.g. if loaded from csv (None is saved as empty cell -> "nan")
+        is_rejected = [df[flag].astype(str).str.lower() == "false" for flag in flags]
+        return df[~np.logical_and.reduce(is_rejected)].reset_index(drop=True)
 
     @staticmethod
     def drop_duplicates(df: pd.DataFrame) -> pd.DataFrame:
