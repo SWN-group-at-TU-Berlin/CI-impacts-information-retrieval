@@ -12,7 +12,7 @@
 # cleaned documents are stored in <PATH_DATA>/parsed_documents
 PATH_DATA: ../data
 # extracted records (csv per document) of the pipeline
-PATH_RESULTS: ../results
+PATH_RESULTS: ../interim_results_hascascadetype
 # log files (logs_<module>.log)
 PATH_LOGS: ../logs
 

@@ -59,7 +59,6 @@ GEMMA_ARGS=(--max-num-seqs "$GEMMA_MAX_NUM_SEQS")
 # GEMMA_EXTRA_ARGS=${GEMMA_EXTRA_ARGS:-}
 # GEMMA_ARGS+=($GEMMA_EXTRA_ARGS)
 # e.g. GEMMA_EXTRA_ARGS='--kv-cache-dtype fp8' GEMMA_MAX_LEN=16384 sbatch run_scripts/serve_vllm_both_2xa100.sbatch
-echo "vLLM $GEMMA_REPO (served as $GEMMA_SERVED_NAME) on $NODE:$GEMMA_PORT, GPU $GPU_GEMMA, mem share $GEMMA_MEM, max len $GEMMA_MAX_LEN, args: ${GEMMA_ARGS[*]} (log: $GEMMA_LOG)"
 
 export HF_HOME=${HF_HOME:-$HOME/.cache/huggingface}   # set HF_HOME in .env to use another cache
 : "${VLLM_API_KEY:?set VLLM_API_KEY, same value as in the .env of the project}"
@@ -78,7 +77,7 @@ echo "vllm binary: $(command -v vllm)"
 
 # import check: fails fast (with a stack trace in the .err file) instead of a silent 30 min hang
 rc=0
-timeout 300 python -c "import faulthandler, sys, time; faulthandler.dump_traceback_later(240, exit=True); t=time.time(); import torch; print('torch', torch.__version__, 'cuda', torch.version.cuda, f'({time.time()-t:.0f}s)', flush=True); print('gpu:', torch.cuda.is_available(), torch.cuda.get_device_name(0), f'({time.time()-t:.0f}s)', flush=True); import vllm; print('vllm', vllm.__version__, f'({time.time()-t:.0f}s)', flush=True)" || rc=$?
+timeout 600 python -c "import faulthandler, sys, time; faulthandler.dump_traceback_later(600, exit=True); t=time.time(); import torch; print('torch', torch.__version__, 'cuda', torch.version.cuda, f'({time.time()-t:.0f}s)', flush=True); print('gpu:', torch.cuda.is_available(), torch.cuda.get_device_name(0), f'({time.time()-t:.0f}s)', flush=True); import vllm; print('vllm', vllm.__version__, f'({time.time()-t:.0f}s)', flush=True)" || rc=$?
 [[ $rc -eq 0 ]] || { echo "ERROR: import check failed, exit code $rc (124 = timeout)"; exit 1; }
 
 # pin each server to its own GPU
@@ -89,7 +88,7 @@ nvidia-smi --query-gpu=index,name,memory.total --format=csv
 GPTOSS_LOG="$LOG_DIR/vllm-gptoss-${SLURM_JOB_ID:-local}.log"
 GEMMA_LOG="$LOG_DIR/vllm-gemma-${SLURM_JOB_ID:-local}.log"
 echo "vLLM gpt-oss-20b on $NODE:$GPTOSS_PORT, GPU $GPU_GPTOSS, mem share $GPTOSS_MEM (log: $GPTOSS_LOG)"
-echo "vLLM $GEMMA_REPO (served as $GEMMA_SERVED_NAME) on $NODE:$GEMMA_PORT, GPU $GPU_GEMMA, mem share $GEMMA_MEM, max len $GEMMA_MAX_LEN (log: $GEMMA_LOG)"
+echo "vLLM $GEMMA_REPO (served as $GEMMA_SERVED_NAME) on $NODE:$GEMMA_PORT, GPU $GPU_GEMMA, mem share $GEMMA_MEM, max len $GEMMA_MAX_LEN, args: ${GEMMA_ARGS[*]} (log: $GEMMA_LOG)"
 
 # stop both servers when the job ends, fails or is cancelled
 PIDS=()
