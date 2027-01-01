@@ -138,7 +138,7 @@ def describe_damage_categories() -> str:
     return "\n".join(f"- {category}: {entry['definition']} (e.g. {', '.join(entry['keywords'])})" for category, entry in DAMAGE_CATEGORIES.items())
 
 
-def map_damage_to_category(damage):
+def map_damage_to_category(damage: object) -> str | None:
     """Map a detailed damage keyword to its general damage category, e.g. "severely damaged" -> "structural_damage".
     Values that are already a category are returned unchanged, unknown values and NaN give None.
     """
@@ -150,7 +150,8 @@ def map_damage_to_category(damage):
     return _DAMAGE_KEYWORD_TO_CATEGORY.get(damage)
 
 
-def keep_ci_types(ci_list: list, ci_patterns) -> list:
+def keep_ci_types(ci_list: list, ci_patterns: pd.DataFrame) -> list:
+    """Keep the entries of ci_list which match at least one CI pattern"""
     # load regular expressions and subgroups from NER patterns as dict
     regexes_1 = [{ci_patterns["pattern"][i][0]["TEXT"]["REGEX"]: ci_patterns["subgroup_name"][i]} for i in range(len(ci_patterns)) if len(ci_patterns["pattern"][i]) == 1]
     # for all special cases with "LOWER"-pattern
@@ -172,11 +173,14 @@ def keep_ci_types(ci_list: list, ci_patterns) -> list:
 
 def group_ci_types(
     df: pd.DataFrame,
-    col_type,
-    col_grouped,
+    col_type: str,
+    col_grouped: str,
     ci_patterns: pd.DataFrame,
     grouping_scheme: str = "subgroup_name",
 ) -> pd.DataFrame:
+    """Write the grouping_scheme value of the CI pattern matching col_type into col_grouped, records without match keep their value.
+    Modifies df in place, col_type and col_grouped are converted to strings.
+    """
     # load regular expressions and subgroups from NER patterns as dict
     regexes_1 = [{ci_patterns["pattern"][i][0]["TEXT"]["REGEX"]: ci_patterns[grouping_scheme][i]} for i in range(len(ci_patterns)) if len(ci_patterns["pattern"][i]) == 1]
     # for all special cases with "LOWER"-pattern
@@ -210,7 +214,7 @@ def is_ci_entity(ci_entity: pd.Series, regex_pattern: str) -> pd.Series:
     return ci_entity.str.match(regex_pattern)
 
 
-def postprocess_locations(df: pd.Series, location_col: str) -> pd.Series:
+def postprocess_locations(df: pd.DataFrame, location_col: str) -> pd.Series:
     """Remove surrounding text for locations"""
     # TODO condense function
 
@@ -239,8 +243,8 @@ def postprocess_locations(df: pd.Series, location_col: str) -> pd.Series:
     return df[location_col]
 
 
-def split_text_into_multiple_rows(df: pd.DataFrame, column: str, split_at=" and ") -> pd.DataFrame:
-    """Split text at splitting_point into multiple rows"""
+def split_text_into_multiple_rows(df: pd.DataFrame, column: str, split_at: str = " and ") -> pd.DataFrame:
+    """Split the text in column at split_at (regex) into multiple rows and remove duplicate rows"""
     # split CIs and LOCs with "and" into multiple rows
     # NOTE: Removes info from CI - drops info if CI is singular o plural (e.g, road and railway infrastrcutre --> "road", "railway infrastructure")
     try:
@@ -263,7 +267,8 @@ def split_ci_entities(
 
     df = df.copy()
 
-    def split_entity_string(text):
+    def split_entity_string(text: object) -> list[str]:
+        """Entities of one entry, an empty list for missing or empty values"""
         if pd.isna(text):
             return []
 
@@ -315,7 +320,8 @@ def remove_amounts_not_in_text(
     """
     df = df.copy()
 
-    def not_in_text(amount, text) -> bool:
+    def not_in_text(amount: object, text: str) -> bool:
+        """True if a number of amount does not occur in text, False for missing amounts"""
         if ev.is_missing_impact(amount):
             return False
         return not set(ev.extract_numbers(amount)) <= set(ev.extract_numbers(text))
@@ -381,7 +387,7 @@ class Postprocessor:
         (r"\s+", " "),
     )
 
-    def __init__(self, ci_patterns: pd.DataFrame):
+    def __init__(self, ci_patterns: pd.DataFrame) -> None:
         # load ner-patterns only for CI-type, not LOC-type
         if "label" in ci_patterns.columns:
             ci_patterns = ci_patterns[ci_patterns["label"] == "CI_TYPE"].reset_index(drop=True)
@@ -413,7 +419,8 @@ class Postprocessor:
     def normalize_missing_values(self, df: pd.DataFrame) -> pd.DataFrame:
         """Strip whitespaces and set all representations of missing values ("NAN", "none", None, "", ...) to NaN"""
 
-        def _normalize(value):
+        def _normalize(value: object) -> object:
+            """Stripped value, NaN if it represents a missing value"""
             if value is None:
                 return np.nan
             if isinstance(value, str):
@@ -534,7 +541,8 @@ class Postprocessor:
         return df[~df.astype(str).duplicated()].reset_index(drop=True)
 
     @staticmethod
-    def _existing(df: pd.DataFrame, columns) -> list[str]:
+    def _existing(df: pd.DataFrame, columns: tuple[str, ...]) -> list[str]:
+        """Those of the columns which are in df"""
         return [c for c in columns if c in df.columns]
 
     @staticmethod
@@ -545,7 +553,8 @@ class Postprocessor:
         if column not in df.columns:
             return df
 
-        def _split(value):  # parts which are missing values are dropped, e.g. "repair cost, none"
+        def _split(value: object) -> list[object]:  # parts which are missing values are dropped, e.g. "repair cost, none"
+            """Parts of a text, [NaN] if none is left, other values unchanged in a list"""
             if not isinstance(value, str):
                 return [value]
             parts = [part.strip() for part in re.split(separators, value)]

@@ -52,7 +52,7 @@ logger = init_logger(__name__)
 
 
 class DocumentParser:
-    """Class for parsing and cleaning documents."""
+    """PDF converter with OCR (docling and EasyOCR)"""
 
     def __init__(self) -> None:
         # OCR pipeline configs
@@ -793,7 +793,9 @@ class HtmlProcess(_DocProcessing):
 
     @staticmethod
     def fetch_paragraphs(url: str) -> list[str]:
-        """Text pieces of the web page, only within the main/article section (excludes comments, side-bar text etc.)"""
+        """Text pieces of the web page, from its main/article section if present (excludes comments, side-bar text etc.).
+        If no paragraphs are found there, other text elements of the whole page are used.
+        """
         # NOTE: better detection of comments, etc when reading from url, instead of locally stored html file
         resp = urllib3.request("GET", url)
         tree = html.fromstring(resp.data)
