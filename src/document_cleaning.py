@@ -36,7 +36,7 @@ import pandas as pd
 import torch
 import urllib3
 from docling.datamodel.pipeline_options import EasyOcrOptions, PdfPipelineOptions
-from docling.document_converter import ConversionResult, DocumentConverter, InputFormat, PdfFormatOption
+from docling.document_converter import DocumentConverter, InputFormat, PdfFormatOption
 from docling_core.types import DoclingDocument
 from docling_core.types.doc import CoordOrigin, DocItemLabel
 from docling_core.types.doc.document import DocItem, ListItem, SectionHeaderItem, TextItem
@@ -118,36 +118,6 @@ def remove_references(document_text: str) -> str:
     else:
         logger.warning("No References section found!")
         return document_text
-
-
-def remove_headers_footers(conv_file: ConversionResult) -> tuple[ConversionResult, list[list]]:
-    """Delete body texts shorter than 50 characters (except section headers), returns the document and the dropped items"""
-    ## remove headers and footers from the document
-    total_texts = len(conv_file.document.texts)
-    logger.info(f"Total texts in document: {total_texts}")
-
-    text_items = [x for x in conv_file.document.texts if isinstance(x, TextItem)]
-
-    text_items_to_drop = []
-    text_items_to_drop_visualization = []
-
-    ## select text items to drop based on their number of chars, e.g. headers/footers, text in figures
-    for i in text_items:
-        # FIXME still removes some subsection headers due that they arent tagged as SECTION_HEADER
-        # each of the conditions has a drawback
-        #   char threshold removes some subsection tiles thus apply it not for text_items marked as SECTION_HEADER,
-        #   "BODY" includes also words in images,
-        # IDEA check intermediate markdown (Korzilius, Mohr) if subsection headers are rendered by \n\n <subsection header> \n or similarly
-        if i.content_layer.name == "BODY" and len(i.text) < 50 and i.label.name != "SECTION_HEADER":
-            text_items_to_drop.append(i)
-            text_items_to_drop_visualization.append([len(i.text), i.text, i])
-
-    ## drop selected text items
-    conv_file.document.delete_items(node_items=text_items_to_drop)
-
-    logger.info(f"Total texts after deletion: {len(conv_file.document.texts)}")
-
-    return conv_file, text_items_to_drop_visualization
 
 
 ### taken and adapted from https://github.com/brucenielson/BookSearchArchive/blob/e2d6c4145d7931648d5854ba29186cbec8150e87/docling_parser.py
@@ -276,11 +246,6 @@ def is_footnote(text: SectionHeaderItem | ListItem | TextItem) -> bool:
 def is_list_item(text: SectionHeaderItem | ListItem | TextItem) -> bool:
     """True if the item is labelled as list item"""
     return text.label._value_ == "list_item"
-
-
-def is_text_break(text: SectionHeaderItem | ListItem | TextItem) -> bool:
-    """True for page headers, section headers and footnotes"""
-    return is_page_header(text) or is_section_header(text) or is_footnote(text)
 
 
 def is_page_not_text(text: SectionHeaderItem | ListItem | TextItem) -> bool:
