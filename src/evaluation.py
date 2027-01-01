@@ -25,6 +25,7 @@ Evaluation utilities
 """
 
 import re
+from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
@@ -83,14 +84,13 @@ def select_paragraph_pairs(df_pred_valid_all: pd.DataFrame, df_valid_paragraphs:
     )
 
 
-def calc_pair_similarities(df_pairs: pd.DataFrame, damage_similarity, location_similarity) -> pd.DataFrame:
+def calc_pair_similarities(df_pairs: pd.DataFrame, damage_similarity: Callable[[str, str], float], location_similarity: Callable[[str, str], float]) -> pd.DataFrame:
     """Add similarity columns for CI (identical subgroup), damage and location to each pred-valid pair.
-
-    damage_similarity, location_similarity: callables (pred: str, valid: str) -> float in [0, 1];
-        only called when both values are strings, otherwise the similarity is 0
+    The similarity callables (pred, valid) -> float in [0, 1] are only called if both values are strings, else 0.
     """
 
-    def _smlrty(pred, valid, func):
+    def _smlrty(pred: object, valid: object, func: Callable[[str, str], float]) -> float:
+        """Similarity of one pair, 0 if a value is no string"""
         return func(pred, valid) if isinstance(pred, str) and isinstance(valid, str) else 0.0
 
     df_pairs = df_pairs.copy()
@@ -132,18 +132,14 @@ def count_paragraph_scores(
     df_valid_paragraphs: pd.DataFrame,
     thresholds: dict,
 ) -> pd.DataFrame:
-    """Count TPs, FPs, FNs and compute precision, recall, F1 for each paragraph and entity.
-
-    df_matched: 1:1 matched pred-valid pairs incl. similarity columns
-    df_pred: all predictions with columns citation_id, chunk_id, id_pred and the entity columns
-    df_valid: all validation records with columns publication_id, id_valid and the entity columns
-    df_valid_paragraphs: output of assign_valid_to_paragraphs()
-    thresholds: minimum similarity for a TP per entity, e.g. {"ci": 1.0, "damage": 0.7, "location": 0.7}
-
-    Validation records that match no paragraph are counted as FNs under chunk_id = NaN of their document.
-    Precision / recall are NaN for a paragraph when they are undefined (no predictions / no validation records).
+    """Count TPs, FPs, FNs and compute precision, recall, F1 for each paragraph and entity, based on the
+    1:1 matched pairs (df_matched), all predictions and all validation records.
+    thresholds: min. similarity for a TP per entity, e.g. {"ci": 1.0, "damage": 0.7, "location": 0.7}
     """
+    # columns besides the entity columns, df_pred: citation_id, chunk_id, id_pred; df_valid: publication_id, id_valid
+    # df_valid_paragraphs: output of assign_valid_to_paragraphs()
     preds = df_pred[PARAGRAPH_KEY + ["id_pred"] + [e["df_pred"] for e in PARAGRAPH_ENTITIES.values()]]
+    # validation records that match no paragraph are counted as FNs under chunk_id = NaN of their document
     valids = df_valid.merge(df_valid_paragraphs, on="id_valid", how="left")
     valids["citation_id"] = valids["citation_id"].fillna(valids["publication_id"])
     matched = df_matched.merge(df_valid_paragraphs[["id_valid", "chunk_id"]], on="id_valid", how="left")
@@ -162,6 +158,7 @@ def count_paragraph_scores(
         records.append(counts.reset_index())
 
     df_scores = pd.concat(records, ignore_index=True)
+    # precision / recall are NaN for a paragraph when undefined (no predictions / no validation records)
     with np.errstate(divide="ignore", invalid="ignore"):
         df_scores["precision"] = df_scores["tps"] / df_scores["n_pred"].replace(0, np.nan)
         df_scores["recall"] = df_scores["tps"] / df_scores["n_valid"].replace(0, np.nan)
@@ -171,11 +168,9 @@ def count_paragraph_scores(
     return df_scores[["impact"] + PARAGRAPH_KEY + ["tps", "fps", "fns", "n_pred", "n_valid", "precision", "recall", "f1"]]
 
 
-def fuzzy_match_indices(pred: list, valid: list, scorer, threshold: float) -> list[tuple[int, int, float]]:
-    """Fuzzy 1:1 matching between a list of predicted and validated entities.
-
-    All pred-valid pairs are scored with scorer (e.g. fuzz.partial_ratio, 0-100) and matched greedily,
-    highest score first; a pair is a match when its score >= threshold and neither entity is matched yet.
+def fuzzy_match_indices(pred: list, valid: list, scorer: Callable[[str, str], float], threshold: float) -> list[tuple[int, int, float]]:
+    """Greedy fuzzy 1:1 matching of predicted and validated entities, highest score first.
+    scorer (e.g. fuzz.partial_ratio, 0-100) scores all pairs, a match needs score >= threshold.
     Returns the matched pairs as (pred index, valid index, score), e.g. to look up the text of each entity.
     """
     scored = sorted(
@@ -194,7 +189,7 @@ def fuzzy_match_indices(pred: list, valid: list, scorer, threshold: float) -> li
     return matches
 
 
-def fuzzy_match_counts(pred: list, valid: list, scorer, threshold: float) -> tuple[int, int, int, list]:
+def fuzzy_match_counts(pred: list, valid: list, scorer: Callable[[str, str], float], threshold: float) -> tuple[int, int, int, list]:
     """Count TPs, FPs, FNs between a list of predicted and validated entities using fuzzy 1:1 matching
     (see fuzzy_match_indices).
     Returns (tps, fps, fns, matched pairs as (pred, valid, score)).
@@ -205,15 +200,14 @@ def fuzzy_match_counts(pred: list, valid: list, scorer, threshold: float) -> tup
 
 
 def normalize_numbers(text: str) -> str:
-    """Write all numbers in a string in one format, e.g. "20 000", "20,000", "20.000", "20'000" -> "20000",
-    "2,5" -> "2.5", "1.000,5" -> "1000.5", "2.50" -> "2.5".
-
-    Thousands separators (space, non-breaking space, apostrophe, comma, dot) are only removed when they
-    are used consistently and followed by groups of exactly three digits, so "1.500" is read as 1500, not 1.5.
+    """Write all numbers in one format, e.g. "20 000", "20,000", "20'000" -> "20000", "1.000,5" -> "1000.5",
+    "2,50" -> "2.5". Thousands separators are only removed if used consistently before groups of exactly
+    three digits, so "1.500" is read as 1500, not 1.5.
     """
     text = str(text)
 
     # 1. remove thousands separators (same separator between all 3-digit groups)
+    # separators: space, non-breaking space, apostrophe, comma, dot
     text = re.sub(
         r"(?<![\d.,])\d{1,3}(?:([ \u00a0\u202f',.])\d{3})(?:\1\d{3})*(?!\d)",
         lambda m: re.sub(r"[ \u00a0\u202f',.]", "", m.group(0)),
@@ -223,7 +217,8 @@ def normalize_numbers(text: str) -> str:
     text = re.sub(r"(?<=\d),(?=\d)", ".", text)
 
     # 3. one notation per value, e.g. "2.50" -> "2.5", "3.0" -> "3"
-    def _canonical(m):
+    def _canonical(m: re.Match[str]) -> str:
+        """Matched number without trailing zeros"""
         value = float(m.group(0))
         return str(int(value)) if value.is_integer() else repr(value)
 
@@ -235,14 +230,14 @@ def extract_numbers(text: str) -> list[float]:
     return sorted(float(n) for n in re.findall(r"\d+(?:\.\d+)?", normalize_numbers(text)))
 
 
-def numbers_must_match(scorer):
-    """Wrap a string scorer (e.g. fuzz.partial_ratio) so that a pair scores 0 unless both strings
-    contain the same numbers; if they do (or neither contains a number), the original scorer is applied
-    on the strings with normalized numbers.
+def numbers_must_match(scorer: Callable[[str, str], float]) -> Callable[[str, str], float]:
+    """Wrap a string scorer (e.g. fuzz.partial_ratio): 0 unless both strings contain the same set of numbers
+    (or none), else the scorer on the strings with normalized numbers.
     Repeated numbers are ignored, e.g. "100 to 200, between 100 to 200 households" matches "100 to 200".
     """
 
     def _scorer(pred: str, valid: str) -> float:
+        """Score of one pair, 0 if the numbers differ"""
         if set(extract_numbers(pred)) != set(extract_numbers(valid)):
             return 0
         return scorer(normalize_numbers(pred), normalize_numbers(valid))
@@ -253,7 +248,7 @@ def numbers_must_match(scorer):
 MISSING_IMPACT_VALUES = ["", "none", "nan"]
 
 
-def is_missing_impact(value, pair_sep: str = " - ") -> bool:
+def is_missing_impact(value: object, pair_sep: str = " - ") -> bool:
     """True when an impact value is missing (NaN, None, "", "none", "nan" - any case), also for combined
     impact pairs such as "roads - nan" (e.g. cigroup_location) where one of the parts is missing.
     """

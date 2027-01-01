@@ -29,9 +29,11 @@ Run from the project root: uv run python docs/generate_extracted_features.py
 """
 
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 import pandas as pd
+from pydantic import BaseModel
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -64,16 +66,18 @@ SECTIONS = {
 NORMALISED_VALUES = {(SocietalImpact, "impact_type"): list(SOCIETAL_TYPE_KEYWORDS)}
 
 
-def cell(text) -> str:
+def cell(text: object) -> str:
     """Single-line markdown table cell"""
     return " ".join(str(text).split()).replace("|", "\\|")
 
 
-def codes(values) -> str:
+def codes(values: Iterable[object]) -> str:
+    """Comma-separated values, each formatted as inline code"""
     return ", ".join(f"`{v}`" for v in values)
 
 
-def feature_row(column: str, model, name: str) -> str:
+def feature_row(column: str, model: type[BaseModel], name: str) -> str:
+    """Table row of a record column: description, type and allowed values of the schema field"""
     field = model.model_fields[name]
     # the damage descriptions contain the full category list (see damage table), keep only the first line
     description = (field.description or "").split("\n")[0]
@@ -94,6 +98,7 @@ def feature_row(column: str, model, name: str) -> str:
 
 
 def feature_tables() -> list[str]:
+    """Markdown lines of one feature table per extraction schema"""
     lines = []
     for model, title in SECTIONS.items():
         rows = [feature_row(column, m, name) for column, (m, name) in JUDGE_FIELD_SCHEMA.items() if m is model]
@@ -113,6 +118,7 @@ def feature_tables() -> list[str]:
 
 
 def damage_table() -> list[str]:
+    """Markdown lines of the damage categories table"""
     rows = [f"| `{category}` | {cell(entry['definition'])} | {cell(', '.join(entry['keywords']))} |" for category, entry in pp.DAMAGE_CATEGORIES.items()]
     return [
         "### Damage categories",
@@ -130,6 +136,7 @@ def damage_table() -> list[str]:
 
 
 def infrastructure_group_table() -> list[str]:
+    """Markdown lines of the collapsible table of infrastructure groups, taken from the CI patterns"""
     patterns = pd.read_json(PROJECT_ROOT / "ner_patterns.jsonl" / "patterns", lines=True)
     groups = (
         patterns[["subgroup_name", "group_name", "sector"]]
@@ -157,10 +164,12 @@ def infrastructure_group_table() -> list[str]:
 
 
 def generate() -> str:
+    """Complete generated block including the BEGIN/END markers"""
     return "\n".join([BEGIN, "", *feature_tables(), *damage_table(), *infrastructure_group_table(), END])
 
 
 def main() -> int:
+    """Rewrite the generated block of the doc file, exit code 1 if the markers are missing"""
     text = DOC.read_text(encoding="utf-8")
     if BEGIN not in text or END not in text:
         print(f"Markers not found in {DOC}", file=sys.stderr)

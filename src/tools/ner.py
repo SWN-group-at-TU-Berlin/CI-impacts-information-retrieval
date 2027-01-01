@@ -65,10 +65,12 @@ def create_spacy_model_pipeline(output_dir: Path = SPACY_MODEL_PIPELINE_DIR, bas
 
 
 class NERModel:
-    def __init__(self):
+    """spaCy NER pipeline extended by the CI patterns"""
+
+    def __init__(self) -> None:
         self.nlp_model = self.initialize()
 
-    def initialize(self):
+    def initialize(self) -> spacy.language.Language:
         """Return initialized NER model"""
 
         dir_model_pipeline = SPACY_MODEL_PIPELINE_DIR
@@ -98,7 +100,7 @@ class NERModel:
 _nlp_model = None
 
 
-def get_nlp_model():
+def get_nlp_model() -> spacy.language.Language:
     """NER model, loaded once on first use"""
     global _nlp_model
     if _nlp_model is None:

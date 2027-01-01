@@ -50,6 +50,7 @@ dev = [
     "ruff>=0.15.5",
     "scalene>=2.3.0",
     "flash-attn; sys_platform == 'linux' and platform_machine == 'x86_64'", # CUDA 12.8, torch 2.8
+    "vulture>=2.16",
 ]
 
 

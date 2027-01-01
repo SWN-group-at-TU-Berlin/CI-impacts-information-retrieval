@@ -28,11 +28,14 @@ import ast
 from typing import Literal
 
 from langchain_core.messages import HumanMessage
+from langchain_core.runnables import Runnable
 from langgraph.graph import END, StateGraph
+from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.types import Send
 from pydantic import BaseModel
 
+from src.models.llm_extract import LlmExtract
 from src.models.prompts import *  # noqa: F403  prompts of the graph nodes
 from src.models.schemas import *  # noqa: F403  output schemas and GraphState
 from src.tools.ner import load_ci_patterns
@@ -41,12 +44,12 @@ from src.tools.ner import load_ci_patterns
 _llm_extract = None
 
 
-def structured_llm(schema):
+def structured_llm(schema: type[BaseModel]) -> Runnable:
     """LLM-extractor with structured output (see LlmExtract.structured)"""
     return _llm_extract.structured(schema)
 
 
-def llm_tool():
+def llm_tool() -> Runnable | None:
     """LLM-extractor with the bound NER tool (see LlmExtract.llm_tool)"""
     return _llm_extract.llm_tool
 
@@ -330,13 +333,12 @@ def route_cascading_impacts(state: GraphState):
 ###########################################################################
 
 
-def build_graph(llm_extract):
-    """Build and compile the LangGraph workflow of LLM-extractor for the given LlmExtract (src/models/llm_extract.py).
-    The graph is also stored as llm_extract.graph, run it with llm_extract.extract(text).
-
-    NOTE NIviDiA API LIMIT: dont do parallel specialist calls, or parallel nodes
-    "hitting concurrency limits. You could deliberately make the two specialist agents sequential if rate/concurrency limits become a problem."
+def build_graph(llm_extract: LlmExtract) -> CompiledStateGraph:
+    """Build and compile the LangGraph workflow of LLM-extractor, run it with llm_extract.extract(text).
+    The graph is also stored as llm_extract.graph.
     """
+    # NOTE NIviDiA API LIMIT: dont do parallel specialist calls, or parallel nodes
+    # "hitting concurrency limits. You could deliberately make the two specialist agents sequential if rate/concurrency limits become a problem."
     global _llm_extract
     _llm_extract = llm_extract
 

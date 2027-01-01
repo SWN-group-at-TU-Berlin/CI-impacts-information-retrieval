@@ -43,7 +43,7 @@ GRIDLINE = "#e1e0d9"
 BASELINE = "#c3c2b7"
 
 
-def adjust_positions(items, min_gap=0.08):
+def adjust_positions(items: list[dict], min_gap: float = 0.08) -> list[dict]:
     """Avoid overlap in donut plot"""
     items = sorted(items, key=lambda d: d["end_y"])
 
@@ -59,9 +59,7 @@ def adjust_positions(items, min_gap=0.08):
 
 def calc_pooled_scores(counts: pd.DataFrame) -> pd.DataFrame:
     """Pool TPs, FPs, FNs across all documents and compute precision, recall and F1 per impact column.
-
-    counts: one row per impact column (or per impact column and document) with columns
-        "impact", "tps", "fps", "fns"
+    counts: columns "impact", "tps", "fps", "fns", one row per impact column (or per impact column and document)
     """
     pooled = counts.groupby("impact", sort=False)[["tps", "fps", "fns"]].sum()
 
@@ -84,13 +82,10 @@ def plot_pooled_precision_recall(
     show_counts: bool = True,
 ) -> plt.Axes:
     """Plot precision and recall per impact column, pooled across all documents.
-
-    counts: DataFrame with columns "impact", "tps", "fps", "fns", e.g. collected in the
-        evaluation loop as {"impact": p_impact, "tps": sum(tps_list), "fps": sum(fps_list), "fns": sum(fns_list)}
-    save_path: if given, the figure is stored there (e.g. "../figures/precision_recall.png")
-    show_counts: label each bar also with its number of cases: predicted cases (TPs + FPs) for the
-        precision bar, validation cases (TPs + FNs) for the recall bar
+    counts: columns "impact", "tps", "fps", "fns". The figure is stored in save_path if given.
+    show_counts: label each bar also with its number of cases (precision: TPs + FPs, recall: TPs + FNs)
     """
+    # counts e.g. collected in the evaluation loop as {"impact": p_impact, "tps": sum(tps_list), "fps": ..., "fns": ...}
     scores = calc_pooled_scores(counts)
     metrics = ["Precision", "Recall"]
     # number of cases each score is based on: precision -> prediction set, recall -> validation set
@@ -187,17 +182,11 @@ def plot_pooled_precision_recall_step1_vs_judge(
     ax: plt.Axes | None = None,
     show_counts: bool = True,
 ) -> plt.Axes:
-    """Plot precision and recall per impact column for Step 1 and LLM-judge predictions, pooled across all documents.
-
-    Step 1 scores are drawn as empty, dashed bars; the LLM-judge scores as filled bars at the same position,
-    so the change introduced by the judge is directly visible per impact column.
-
-    counts_step1, counts_judge: DataFrames with columns "impact", "tps", "fps", "fns" (see plot_pooled_precision_recall),
-        both evaluated against the same validation set
-    save_path: if given, the figure is stored there (e.g. "../figures/precision_recall_step1_vs_judge.png")
-    show_counts: label each bar also with its number of cases: predicted cases (TPs + FPs) for the
-        precision bar, validation cases (TPs + FNs) for the recall bar
+    """Plot pooled precision and recall per impact column: Step 1 as dashed outlines, LLM-judge as filled bars.
+    counts_step1, counts_judge: as counts of plot_pooled_precision_recall, evaluated against the same validation set.
+    The figure is stored in save_path if given, show_counts labels the bars also with their number of cases.
     """
+    # number of cases: predicted cases (TPs + FPs) for the precision bar, validation cases (TPs + FNs) for the recall bar
     scores_judge = calc_pooled_scores(counts_judge).set_index("impact")
     # align Step 1 scores to the impact order of the judge scores, impacts missing in Step 1 get score 0
     scores_step1 = calc_pooled_scores(counts_step1).set_index("impact").reindex(scores_judge.index).fillna(0.0)

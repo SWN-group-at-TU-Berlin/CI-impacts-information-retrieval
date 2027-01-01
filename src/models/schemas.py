@@ -34,7 +34,7 @@ from pydantic import BaseModel, Field, field_validator
 import src.postprocess as pp
 
 
-def coerce_category(value, keywords: dict, fallback: str):
+def coerce_category(value: object, keywords: dict[str, list[str]], fallback: str | None) -> str | None:
     """Map a free-text category (tool calling does not enforce Literal values, e.g. 'insured_loss') to an allowed one:
     allowed values and None are kept, else the first category whose keyword occurs in the value, else the fallback.
     """

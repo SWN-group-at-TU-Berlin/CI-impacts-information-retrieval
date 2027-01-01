@@ -27,9 +27,12 @@ LLM-as-a-judge model (gemma) to check extracted impact records (returned by LLM-
 import json
 import re
 import typing
+from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
+from langchain_core.language_models import BaseChatModel
+from langchain_core.prompts import ChatPromptTemplate
 
 from src.settings import init_logger
 
@@ -49,7 +52,8 @@ JUDGE_COLUMNS = [
 ]
 
 
-def _is_missing(value) -> bool:
+def _is_missing(value: object) -> bool:
+    """True for None, NaN and the strings "", "nan", "none" (any case)"""
     if value is None:
         return True
     if isinstance(value, float) and np.isnan(value):
@@ -57,7 +61,8 @@ def _is_missing(value) -> bool:
     return isinstance(value, str) and value.strip().lower() in ["", "nan", "none"]
 
 
-def _to_json_value(value):
+def _to_json_value(value: object) -> str | int | float | bool | None:
+    """JSON-serializable form of a record value, missing values become None"""
     if _is_missing(value):
         return None
     if isinstance(value, np.generic):
@@ -68,10 +73,11 @@ def _to_json_value(value):
 
 
 def _normalize_text(text: str) -> str:
+    """Lowercase text with single spaces, for comparisons"""
     return re.sub(r"\s+", " ", str(text)).strip().lower()
 
 
-def literal_values(annotation) -> list[str]:
+def literal_values(annotation: object) -> list[str]:
     """All string values of a (nested) Literal type annotation, e.g. Literal[None, "damaged", "flooded"] | None -> ["damaged", "flooded"]."""
     args = typing.get_args(annotation)
     if not args:
@@ -119,12 +125,12 @@ _LEADING_DETERMINERS = re.compile(
 )
 
 
-def strip_determiners(value) -> str:
+def strip_determiners(value: object) -> str:
     """Remove leading articles, quantifiers and numbers, e.g. "Two bridges" -> "bridges", "the A-7 motorway" -> "A-7 motorway"."""
     return _LEADING_DETERMINERS.sub("", _normalize_text(value)).strip()
 
 
-def _is_allowed(value, allowed: list) -> bool:
+def _is_allowed(value: object, allowed: list) -> bool:
     """True if value is an allowed value, or a comma-separated combination of allowed values
     (cascading impact columns can hold several values, e.g. "repair_recovery_cost, downstream_economic_consequence").
     """
@@ -143,15 +149,8 @@ def apply_judgements(
     normalize_values: dict | None = None,
 ) -> pd.DataFrame:
     """Add the judge verdict to each record of df and apply the adaptations of "adapted" records.
-
-    No record is removed: records without a valid judgement get verdict "not_judged", "false" records
-    are kept unchanged. Only fields listed in `fields` can be adapted; adaptations to other fields, or to
-    values not in allowed_values (e.g. damage categories), are ignored. With protect_values_in_text, an adaptation
-    that sets a field to null is ignored when the current value is found verbatim in chunk_text (the judge must
-    not remove information stated in the text). normalize_values maps fields to a function (e.g. strip_determiners);
-    an adaptation is ignored if old and new value are equal after this function, e.g. "bridges" -> "Two bridges".
-    An "adapted" record without any effective change is set to "correct".
-    The record_id of a judgement refers to the position of the record in df (see records_to_judge_payload).
+    No record is removed: "false" records are kept unchanged, records without a valid judgement get "not_judged".
+    The record_id of a judgement is the position of the record in df (see records_to_judge_payload).
     """
     df = df.copy()
     allowed_values = allowed_values or {}
@@ -197,6 +196,7 @@ def apply_judgements(
             if not isinstance(adapted_fields, dict):
                 adapted_fields = {}
             for field, new in adapted_fields.items():
+                # only fields listed in `fields` and values in allowed_values (e.g. damage categories) can be adapted
                 if field not in fields or field not in df.columns:
                     continue
                 new = None if _is_missing(new) else new
@@ -205,14 +205,16 @@ def apply_judgements(
                 old = _to_json_value(df.iat[record_id, df.columns.get_loc(field)])
                 if new == old:
                     continue
+                # normalize_values: field -> function (e.g. strip_determiners), ignores e.g. "bridges" -> "Two bridges"
                 if field in normalize_values and new is not None and old is not None and normalize_values[field](new) == normalize_values[field](old):
                     continue
+                # the judge must not remove information which is stated verbatim in the text
                 if new is None and protect_values_in_text and text_norm is not None and old is not None and _normalize_text(old) in text_norm:
                     continue
                 changes[field] = {"old": old, "new": new}
                 df.iat[record_id, df.columns.get_loc(field)] = new if new is not None else np.nan
 
-            if not changes:
+            if not changes:  # "adapted" without any effective change
                 verdict = "correct"
             else:
                 result["judge_adapted_fields"] = json.dumps(changes, ensure_ascii=False)
@@ -259,13 +261,8 @@ def format_judge_report(df_judged: pd.DataFrame, verdicts: str | tuple[str, ...]
 
 class LlmJudge:
     """LLM-as-a-judge (step 3): check each extracted record of a chunk on its plausibility, based ONLY on the chunk text.
-    The judge can accept ("correct") or adapt ("adapted") a record, or mark it as "false" - records are never removed.
-    It uses the same field definitions (pydantic schemas of LLM-extractor), keyword lists (Literal) and NER entities as LLM-extractor.
-
-    field_schema: record column -> (pydantic model, field name) whose definition is given to the judge
-    extra_rules: record column -> additional rules on top of the field definition
-    prompt: ChatPromptTemplate with the variables text, ner_entities, records and field_rules
-    ner_fn: text -> list of NER entities (guidance for infrastructure_type and secondary_infrastructure_asset)
+    Records are accepted ("correct"), adapted ("adapted") or marked as "false", but never removed.
+    It uses the same field definitions (pydantic schemas), keyword lists (Literal) and NER entities as LLM-extractor.
 
     usage:
         llm_judge = LlmJudge(s.JUDGE_MODEL, s.JUDGE_BASE_URL, s.VLLM_API_KEY, prompt=judge_prompt, field_schema=judge_field_schema)
@@ -277,10 +274,10 @@ class LlmJudge:
         model: str,
         base_url: str,
         api_key: str,
-        prompt,
-        field_schema: dict,
-        extra_rules: dict | None = None,
-        ner_fn=None,
+        prompt: ChatPromptTemplate,  # with the variables text, ner_entities, records and field_rules
+        field_schema: dict,  # record column -> (pydantic model, field name) whose definition is given to the judge
+        extra_rules: dict | None = None,  # record column -> additional rules on top of the field definition
+        ner_fn: Callable[[str], list[str] | None] | None = None,  # text -> NER entities, guidance for the (secondary) infrastructure fields
         batch_size: int = 2,  # set low to keep reasoning + answer within max_tokens
         max_consecutive_failures: int = 3,  # afterwards the judge is skipped for the rest of the run (records get "not_judged")
         max_retries: int = 1,
@@ -292,8 +289,8 @@ class LlmJudge:
         timeout: int = 300,
         max_tokens: int = 8000,  # needs tokens for reasoning + JSON answer; vLLM --max-model-len must be >= prompt + max_tokens
         enable_thinking: bool = True,  # (think before reply); needs --reasoning-parser gemma4 on vLLM server (to separate thinking from answer)
-        llm=None,
-    ):
+        llm: BaseChatModel | None = None,
+    ) -> None:
         if llm is None:
             from langchain_openai import ChatOpenAI
 
@@ -358,6 +355,7 @@ class LlmJudge:
 
     @property
     def is_skipped(self) -> bool:
+        """True after max_consecutive_failures failed calls in a row"""
         return self.consecutive_failures >= self.max_consecutive_failures
 
     def call(self, df_batch: pd.DataFrame, chunk_text: str, ner_entities: list[str]) -> list[dict] | None:

@@ -503,7 +503,7 @@ class Postprocessor:
         return df
 
     def split_cascading_impacts(self, df: pd.DataFrame) -> pd.DataFrame:
-        """One row per comma-separated economic, societal and secondary infrastructure impact"""
+        """Splits multiple cascading impacts in the same record, remove duplicates"""
         for column in self.CASCADE_LIST_COLUMNS:
             # remove duplicates after each split, as several columns with many (repeated) values are combined with each other
             df = self.drop_duplicates(self._split_rows(df, column, r", "))

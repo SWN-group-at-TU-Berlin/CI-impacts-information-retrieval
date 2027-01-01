@@ -52,7 +52,8 @@ class TextSource(BaseModel):
     model_config = ConfigDict(frozen=True)
 
 
-def connect_db():
+def connect_db() -> pg.extensions.connection:
+    """Open a connection to the local postgres database"""
     conn = pg.connect(
         host="localhost",  # TODO configure as env variables e.g os.environ.get('PG_HOST')
         user="postgres",
@@ -64,7 +65,8 @@ def connect_db():
     return conn
 
 
-def fill_db(entry: TextSource, schema_name: str = "public", table_name: str = "text_sources"):
+def fill_db(entry: TextSource, schema_name: str = "public", table_name: str = "text_sources") -> None:
+    """Insert the text source entry into the table, which is created if missing"""
     conn = connect_db()
     curs = conn.cursor()
 

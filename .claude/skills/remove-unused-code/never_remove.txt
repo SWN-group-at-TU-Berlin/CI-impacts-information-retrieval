@@ -1,0 +1,4 @@
+# Code that the skill remove-unused-code must never remove or edit, one entry per line:
+#   path          a whole file
+#   path:name     one class or function, e.g. src/utils.py:EmbeddingModel
+src/visualization.py

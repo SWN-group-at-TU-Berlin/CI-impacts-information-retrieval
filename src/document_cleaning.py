@@ -27,7 +27,7 @@ Parse and clean text sources
 import gc
 import re
 import warnings
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from contextlib import suppress
 from pathlib import Path
 
@@ -54,7 +54,7 @@ logger = init_logger(__name__)
 class DocumentParser:
     """Class for parsing and cleaning documents."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         # OCR pipeline configs
         self.artifacts_path = settings.DOCLING_ARTIFACTS
         self.artifacts_path.mkdir(parents=True, exist_ok=True)
@@ -80,7 +80,7 @@ class DocumentParser:
         self.ocr_converter = DocumentConverter(format_options={InputFormat.PDF: pdf_format_option})
 
 
-def extract_citation_info(citation_text: str) -> str:
+def extract_citation_info(citation_text: str) -> tuple[str, str, str]:
     """Extract citation information from the document title (i.e. citation id)."""
 
     citation_pattern = r"(.*?)(\d{4})(.*)"  # split at first occurrence of year
@@ -98,6 +98,7 @@ def remove_urls(document_text: str) -> str:
 
 
 def remove_references(document_text: str) -> str:
+    """Cut the text after the last References/Bibliography heading, the heading itself is kept"""
     # search for reference section
     pattern = re.compile(r"^(References|REFERENCES|Bibliography|BIBLIOGRAPHY)$", flags=re.MULTILINE)
     # re.MULTILINE in combination with "^" and case sensitive : find search words only when they are at beginning of a new line
@@ -119,7 +120,8 @@ def remove_references(document_text: str) -> str:
         return document_text
 
 
-def remove_headers_footers(conv_file: ConversionResult) -> ConversionResult:
+def remove_headers_footers(conv_file: ConversionResult) -> tuple[ConversionResult, list[list]]:
+    """Delete body texts shorter than 50 characters (except section headers), returns the document and the dropped items"""
     ## remove headers and footers from the document
     total_texts = len(conv_file.document.texts)
     logger.info(f"Total texts in document: {total_texts}")
@@ -151,6 +153,7 @@ def remove_headers_footers(conv_file: ConversionResult) -> ConversionResult:
 ### taken and adapted from https://github.com/brucenielson/BookSearchArchive/blob/e2d6c4145d7931648d5854ba29186cbec8150e87/docling_parser.py
 ### and related blog post: https://www.mindfiretechnology.com/blog/archive/finding-paragraphs-in-pdfs-using-ibm-s-docling/
 def clean_text(p_str: str) -> str:
+    """Normalize whitespace and punctuation spacing, drop footnote numbers at the end of the text"""
     p_str = str(p_str).strip()  # Convert text to a string and remove leading/trailing whitespace
     p_str = p_str.encode("utf-8").decode("utf-8")
     p_str = re.sub(r"\s+", " ", p_str).strip()  # Replace multiple whitespace with single space
@@ -176,13 +179,15 @@ def clean_text(p_str: str) -> str:
 
 ##########################  MY FUNCS
 def remove_figure_references(p_str: str) -> str:
+    """Remove figure references in brackets, e.g. (A1) or (B20)"""
     # remove potential figure reference when they are colsed by bracketss, e.g. (A1), (B20)
     # this is done to avoid mismatches with road names
     p_str = re.sub(r"\s+\([A-Z][0-9]{1,}\)", "", p_str)
     return p_str
 
 
-def is_reference_section(document_text: str) -> bool:
+def is_reference_section(document_text: str) -> bool | None:
+    """True if the text has a References/Bibliography heading line, else None"""
     # search for reference section
     pattern = re.compile(r"^(References|REFERENCES|Bibliography|BIBLIOGRAPHY)$", flags=re.MULTILINE)
     # re.MULTILINE in combination with "^" and case sensitive : find search words only when they are at beginning of a new line
@@ -192,7 +197,8 @@ def is_reference_section(document_text: str) -> bool:
         return True
 
 
-def is_conclusions_section(document_text: str) -> bool:
+def is_conclusions_section(document_text: str) -> bool | None:
+    """True if the text mentions "discussion" or "conclusions", else None"""
     # search for disucssion/conclusion section
     pattern = re.compile(r"Discussion|discussion|Conclusions|conclusions", flags=re.MULTILINE)
     # re.MULTILINE in combination with "^" and case sensitive : find search words only when they are at beginning of a new line
@@ -201,7 +207,8 @@ def is_conclusions_section(document_text: str) -> bool:
         return True
 
 
-def is_abstract(document_text: str) -> bool:
+def is_abstract(document_text: str) -> bool | None:
+    """True for an abstract/summary/foreword heading or a text containing "Abstract", else None"""
     # search for abstract section or "Abstract." mentioning in text-body-size (e.g .Koks2022, kettle2020)
     pattern = re.compile(r"^(ABSTRACT|Abstract|SUMMARY|FOREWORD|Summary|Zusammenfassung)$|Abstract.", flags=re.MULTILINE)
     # re.MULTILINE in combination with "^" and case sensitive : find search words only when they are at beginning of a new line
@@ -210,7 +217,8 @@ def is_abstract(document_text: str) -> bool:
         return True
 
 
-def is_not_running_text(text: SectionHeaderItem | ListItem | TextItem) -> bool:
+def is_not_running_text(text: SectionHeaderItem | ListItem | TextItem) -> bool | None:
+    """True if the item belongs to a picture, table or group, else None"""
     # find figure or table text or figure/table text marked as group, e.g. axis-labels, table text, figure annotations etc.  (<= 3 words, parent=picture).
     pattern = re.compile(r"(#/pictures/*|#/tables/*|#/groups/*)", flags=re.MULTILINE)
     matches = re.findall(pattern, text.parent.cref)  # and (len(text.text.split()) <= 3)
@@ -219,6 +227,7 @@ def is_not_running_text(text: SectionHeaderItem | ListItem | TextItem) -> bool:
 
 
 def is_caption(text: SectionHeaderItem | ListItem | TextItem) -> bool:
+    """True if the item is labelled as caption"""
     return text.label._value_ == "caption"
 
 
@@ -226,13 +235,15 @@ def is_caption(text: SectionHeaderItem | ListItem | TextItem) -> bool:
 
 
 def is_sentence_end(text: str) -> bool:
+    """True if the text ends with . ? or !, also when followed by a closing bracket or quote"""
     has_end_punctuation: bool = is_ends_with_punctuation(text)
     # Does it end with a closing bracket, quote, etc.?
     ends_with_bracket: bool = text.endswith(")") or text.endswith("]") or text.endswith("}") or text.endswith('"') or text.endswith("'")
     return has_end_punctuation or (ends_with_bracket and is_ends_with_punctuation(text[0:-1]))
 
 
-def combine_paragraphs(p1_str: str, p2_str: str):
+def combine_paragraphs(p1_str: str, p2_str: str) -> str:
+    """Join two paragraphs, with a newline if the first ends a sentence, else with a space"""
     # If the paragraph ends without final punctuation, combine it with the next paragraph
     if is_sentence_end(p1_str):
         return p1_str + "\n" + p2_str
@@ -240,49 +251,62 @@ def combine_paragraphs(p1_str: str, p2_str: str):
         return p1_str + " " + p2_str
 
 
-def is_section_header(text: SectionHeaderItem | ListItem | TextItem) -> bool:
+def is_section_header(text: SectionHeaderItem | ListItem | TextItem | None) -> bool:
+    """True if the item is labelled as section header, False for None"""
     if text is None:
         return False
     return text.label._value_ == "section_header"
 
 
 def is_page_footer(text: SectionHeaderItem | ListItem | TextItem) -> bool:
+    """True if the item is labelled as page footer"""
     return text.label._value_ == "page_footer"
 
 
 def is_page_header(text: SectionHeaderItem | ListItem | TextItem) -> bool:
+    """True if the item is labelled as page header"""
     return text.label._value_ == "page_header"
 
 
 def is_footnote(text: SectionHeaderItem | ListItem | TextItem) -> bool:
+    """True if the item is labelled as footnote"""
     return text.label._value_ == "footnote"
 
 
 def is_list_item(text: SectionHeaderItem | ListItem | TextItem) -> bool:
+    """True if the item is labelled as list item"""
     return text.label._value_ == "list_item"
 
 
 def is_text_break(text: SectionHeaderItem | ListItem | TextItem) -> bool:
+    """True for page headers, section headers and footnotes"""
     return is_page_header(text) or is_section_header(text) or is_footnote(text)
 
 
 def is_page_not_text(text: SectionHeaderItem | ListItem | TextItem) -> bool:
+    """True if the item is not labelled as text, list item or formula"""
     return text.label._value_ not in ["text", "list_item", "formula"]
 
 
 def is_page_text(text: SectionHeaderItem | ListItem | TextItem) -> bool:
+    """True if the item is labelled as text, list item or formula"""
     return not is_page_not_text(text)
 
 
 def is_ends_with_punctuation(text: str) -> bool:
+    """True if the text ends with . ? or !"""
     return text.endswith(".") or text.endswith("?") or text.endswith("!")
 
 
 def is_too_short(doc_item: DocItem, threshold: int = 2) -> bool:
+    """True for a text item with at most threshold characters"""
     return doc_item.label._value_ == "text" and len(doc_item.text) <= threshold
 
 
-def is_bottom_note(text: DocItem, near_bottom: bool = False) -> bool:
+def is_bottom_note(text: DocItem, near_bottom: bool = False) -> bool | re.Match[str]:
+    """Truthy if the text starts like a footnote: a number directly followed by a letter, a "·",
+    or (only near the bottom of the page) another number
+    """
     # If it is specifically digits followed by a period, followed by a space, and it is
     # a section header or a list item, then it is NOT a bottom note
     if bool(re.match(r"^\d+\.\s", text.text)) and (is_section_header(text) or is_list_item(text)):
@@ -309,17 +333,9 @@ def is_bottom_note(text: DocItem, near_bottom: bool = False) -> bool:
     return False
 
 
-def is_near_bottom(doc_item: DocItem, same_page_items: [DocItem], threshold: float = 0.5) -> bool:
-    """
-    Determine if a DocItem is near the bottom of its page.
-
-    Parameters:
-    - doc_item: The DocItem object containing provenance data with 'bbox'.
-    - doc: The DoclingDocument containing all DocItems.
-    - threshold: Distance in points from the bottom to consider as 'near the bottom'.
-
-    Returns:
-    - True if the DocItem is within the threshold from the bottom, False otherwise.
+def is_near_bottom(doc_item: DocItem, same_page_items: list[DocItem], threshold: float = 0.5) -> bool:
+    """True if the item lies in the bottom part of its page, False if it has no bounding box.
+    threshold is a fraction of the page height, which is estimated from the bounding boxes of same_page_items.
     """
     # Check if the DocItem has provenance data with a bounding box
     if hasattr(doc_item.prov[0], "bbox"):
@@ -350,6 +366,7 @@ def is_near_bottom(doc_item: DocItem, same_page_items: [DocItem], threshold: flo
 
 
 def is_text_item(item: SectionHeaderItem | ListItem | TextItem) -> bool:
+    """False for section headers, page headers and page footers"""
     return not (
         is_section_header(item) or is_page_footer(item) or is_page_header(item)
         # or is_reference_section(item)
@@ -357,6 +374,7 @@ def is_text_item(item: SectionHeaderItem | ListItem | TextItem) -> bool:
 
 
 def get_next_text(texts: list[SectionHeaderItem | ListItem | TextItem], i: int) -> ListItem | TextItem | None:
+    """Next text item after index i which is no page header/footer or section header, None if there is none"""
     # Seek through the list of texts to find the next text item using is_text_item
     # Should return None if no more text items are found
     for j in range(i + 1, len(texts)):
@@ -366,18 +384,19 @@ def get_next_text(texts: list[SectionHeaderItem | ListItem | TextItem], i: int) 
 
 
 def is_roman_numeral(s: str) -> bool:
+    """True if the stripped string is a roman numeral (any case), also True for an empty string"""
     roman_numeral_pattern = r"(?i)^(M{0,3})(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$"
     return bool(re.match(roman_numeral_pattern, s.strip()))
 
 
 def should_skip_element(text: SectionHeaderItem | ListItem | TextItem) -> bool:
+    """True for page headers/footers, footnotes, captions, roman numerals and items of pictures, tables or groups"""
     return any([is_page_footer(text), is_page_header(text), is_roman_numeral(text.text), is_not_running_text(text), is_footnote(text), is_caption(text)])
 
 
 def get_processed_texts(doc: DoclingDocument) -> list[DocItem]:
-    """
-    Processes the document's text items page by page, separating regular content from notes
-    (footnotes and bottom notes), and returns a list of DocItems with notes at the end.
+    """Text items of the document in their original order, without very short texts and the first bottom note of a page.
+    Footnotes and the items following a bottom note are kept in place if longer than 3 characters.
     """
     regular_texts: list[DocItem] = []
     notes: list[DocItem] = []
@@ -432,7 +451,7 @@ _lemmatizer = None
 _stemmer = None
 
 
-def get_words_list():
+def get_words_list() -> set[str]:
     """Lazily load and cache the NLTK english words list."""
     global _words_list
     if _words_list is None:
@@ -441,7 +460,7 @@ def get_words_list():
     return _words_list
 
 
-def get_lemmatizer():
+def get_lemmatizer() -> WordNetLemmatizer:
     """Lazily load and cache the WordNetLemmatizer."""
     global _lemmatizer
     if _lemmatizer is None:
@@ -450,7 +469,7 @@ def get_lemmatizer():
     return _lemmatizer
 
 
-def get_stemmer():
+def get_stemmer() -> PorterStemmer:
     """Lazily load and cache the PorterStemmer."""
     global _stemmer
     if _stemmer is None:
@@ -458,13 +477,9 @@ def get_stemmer():
     return _stemmer
 
 
-def is_valid_word(word):
-    """
-    Check if a word is valid by comparing it directly and via stemming/lemmatization.
-    In detail, it checks if the given word, its stem, or its lemma is inlcuded in the word list downloaded from nltk or the customized list of suffixes.
-
-    Returns True (or the valid modified word) if the word is found,
-    otherwise returns False.
+def is_valid_word(word: str) -> bool:
+    """True if the word, its stem, a lemma or a suffix-replaced form (e.g. "-iness" -> "-y")
+    is in the English word list of nltk
     """
     words_list = get_words_list()
     stemmer = get_stemmer()
@@ -507,13 +522,14 @@ def is_valid_word(word):
     return False
 
 
-def combine_hyphenated_words(p_str):
+def combine_hyphenated_words(p_str: str) -> str:
     """
     Combine hyphenated words if the parts together form a valid word.
     Otherwise, preserve the hyphen (assuming it connects two valid words).
     """
 
-    def replace_dash(match):
+    def replace_dash(match: re.Match[str]) -> str:
+        """Replacement of one hyphenated match: unchanged, combined or hyphenated without space"""
         word1, word2 = match.group(1), match.group(2)
         combined = word1.strip() + word2.strip()
 
@@ -554,16 +570,15 @@ def combine_hyphenated_words(p_str):
 
 
 class _DocProcessing:
-    """Shared steps of the document processing for PDF and HTML sources: cleaning of the single text pieces,
-    merging them into paragraphs, translation to English, combining hyphenated words and saving the cleaned
-    text (with section names) as markdown file "<filename_stem>_cleaned.md" in output_dir.
-    Already cleaned documents are loaded from output_dir instead of being processed again (unless overwrite=True).
+    """Shared steps for PDF and HTML sources: clean and merge text pieces, translate to English, combine hyphenated words
+    and save with section names as "<filename_stem>_cleaned.md" in output_dir. Already cleaned documents are
+    loaded from there instead of being processed again (unless overwrite=True).
     """
 
     # source languages that can be translated to English (src.models.llm_translate)
     SUPPORTED_LANGUAGES = ["fr", "de", "es", "it", "itc", "nl"]
 
-    def __init__(self, output_dir: Path, min_paragraph_size: int = 50, translate_fn=None, overwrite: bool = False):
+    def __init__(self, output_dir: Path, min_paragraph_size: int = 50, translate_fn: Callable[[str, str], str] | None = None, overwrite: bool = False) -> None:
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self.min_paragraph_size = min_paragraph_size  # min. number of characters of a paragraph, shorter ones are merged with the next one
@@ -574,6 +589,7 @@ class _DocProcessing:
 
     @property
     def md_converter(self) -> DocumentConverter:
+        """Markdown converter, created on first use"""
         if self._md_converter is None:
             self._md_converter = DocumentConverter(allowed_formats=[InputFormat.MD])
         return self._md_converter
@@ -588,6 +604,7 @@ class _DocProcessing:
         return language.iso_code_639_1.name.lower() if language else "en"
 
     def cleaned_filepath(self, filename_stem: str) -> Path:
+        """Path of the cleaned markdown file of a document"""
         return self.output_dir / f"{filename_stem}_cleaned.md"
 
     @staticmethod
@@ -647,7 +664,7 @@ class _DocProcessing:
         doclingdoc.save_as_markdown(self.cleaned_filepath(filename_stem))
         return doclingdoc
 
-    def load_or_process(self, filename_stem: str, process_fn) -> DoclingDocument:
+    def load_or_process(self, filename_stem: str, process_fn: Callable[[], tuple[list[str], list[str]]]) -> DoclingDocument:
         """Load the cleaned markdown file if it exists, otherwise clean the document with process_fn and save it"""
         cleaned_filepath = self.cleaned_filepath(filename_stem)
         if cleaned_filepath.exists() and not self.overwrite:
@@ -669,17 +686,19 @@ class PdfProcess(_DocProcessing):
         docs = processor.process_all(glob(str(Path(DOCS_DIR, "*.pdf"))))
     """
 
-    def __init__(self, output_dir: Path, **kwargs):
+    def __init__(self, output_dir: Path, **kwargs: int | bool | Callable[[str, str], str] | None) -> None:
         super().__init__(output_dir, **kwargs)
         self._parser = None
 
     @property
     def parser(self) -> DocumentParser:
+        """PDF parser with OCR, created on first use"""
         if self._parser is None:
             self._parser = DocumentParser()
         return self._parser
 
     def process(self, filepath: str | Path) -> DoclingDocument:
+        """Cleaned document of one PDF file"""
         filepath = Path(filepath)
         return self.load_or_process(filepath.stem, lambda: self._clean(filepath))
 
@@ -778,17 +797,19 @@ class HtmlProcess(_DocProcessing):
 
     META_COLUMNS = ["Authors", "Year", "Title", "URL"]
 
-    def __init__(self, meta_filepath: str | Path, output_dir: Path, **kwargs):
+    def __init__(self, meta_filepath: str | Path, output_dir: Path, **kwargs: int | bool | Callable[[str, str], str] | None) -> None:
         super().__init__(output_dir, **kwargs)
         self.meta = pd.read_csv(meta_filepath)
         missing = set(self.META_COLUMNS) - set(self.meta.columns)
         assert not missing, f"columns {missing} missing in {meta_filepath}"
 
     @staticmethod
-    def filename_stem(authors, year, title) -> str:
+    def filename_stem(authors: str, year: int | str, title: str) -> str:
+        """Filename stem "<authors> <year> - <title>" of a document"""
         return f"{str(authors).strip()} {year} - {str(title).strip()}"
 
-    def process(self, authors, year, title, url) -> DoclingDocument:
+    def process(self, authors: str, year: int | str, title: str, url: str) -> DoclingDocument:
+        """Cleaned document of one web page"""
         filename_stem = self.filename_stem(authors, year, title)
         return self.load_or_process(filename_stem, lambda: self._clean(str(title), url))
 

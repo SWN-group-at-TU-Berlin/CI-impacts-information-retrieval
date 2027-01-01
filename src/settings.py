@@ -93,13 +93,8 @@ class Settings(BaseSettings):
 settings = Settings()
 
 
-def init_logger(name):
-    """
-    Set up a logger instance
-    Modified version based on code from <christina.ludwig@uni-heidelberg.de> for SM2T project
-    name (str): Name of logger
-    log_file (str): path to log file
-    """
+def init_logger(name: str) -> logging.Logger:
+    """Logger with given name, writing to <PATH_LOGS>/logs_<name>.log"""
     logger = logging.getLogger(name)
     logger.setLevel(logging.INFO)
     logger.propagate = False

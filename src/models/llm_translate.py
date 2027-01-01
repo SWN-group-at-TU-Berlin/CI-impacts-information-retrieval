@@ -49,9 +49,9 @@ nltk.download("punkt_tab")
 
 # should be enough for sentence wise translation of each chunk (limiation: no context-related translation based on previous text)
 # taken from: https://thepythoncode.com/article/machine-translation-using-huggingface-transformers-in-python
-def init_helsinki_nlp(src_language, dst_language) -> tuple[torch.nn.Module, torch.nn.Module]:
+def init_helsinki_nlp(src_language: str, dst_language: str) -> tuple[transformers.PreTrainedModel, transformers.PreTrainedTokenizerBase]:
     """
-    Given the source and destination languages, returns the appropriate model
+    Given the source and destination languages, returns the appropriate model and tokenizer
     See the language codes here: https://developers.google.com/admin-sdk/directory/v1/languages
     For the 3-character language codes, you can google for the code!
     """
@@ -94,8 +94,8 @@ def init_helsinki_nlp(src_language, dst_language) -> tuple[torch.nn.Module, torc
     return model, tokenizer
 
 
-def translate_2_english(src_language_doc: str, doc: list[str] | str) -> list[str] | str:
-    """Translate Docling Document of any supported languages to English using Helsinki NLP models"""
+def translate_2_english(src_language_doc: str, doc: list | str) -> list | str:
+    """Translate a text or a list of document chunks (.page_content or .text) to English using Helsinki NLP models"""
 
     dst_language = "en"
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -211,7 +211,8 @@ def translate_2_english(src_language_doc: str, doc: list[str] | str) -> list[str
     return doc
 
 
-def split_sentences_keep_sep(text: str):
+def split_sentences_keep_sep(text: str) -> list[str]:
+    """Split text into sentences at "." followed by an uppercase letter, the "." is kept"""
     # #Abbreviations of names ad
     re.compile(
         r"(?:e\.g|i\.e)\.$",
@@ -231,7 +232,8 @@ def split_sentences_keep_sep(text: str):
     return parts
 
 
-def split_long_paragraph(text: str) -> (str, str):
+def split_long_paragraph(text: str) -> tuple[list[str], list[str]]:
+    """Split the sentences of a paragraph into two halves"""
     # issue: Helsinki models drop last sentences in long paragraphs, probably due to fix max_token_limit=512 in Helsinki_models
     # solved: half paragraph and translate each half separate
     text_list = split_sentences_keep_sep(text)

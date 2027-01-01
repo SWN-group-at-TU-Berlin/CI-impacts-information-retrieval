@@ -34,12 +34,15 @@ logger = init_logger(__name__)
 
 
 class DataHandler:
-    def __init__(self, eval_result_dir: str | Path, similarity_filename: str):
+    """Saves the results of the evaluation"""
+
+    def __init__(self, eval_result_dir: str | Path, similarity_filename: str) -> None:
         """eval_result_dir: folder of the evaluation results, similarity_filename: e.g. smlrty_<llm output file>.parquet"""
         self.PATH_EVAL_RESULT = Path(eval_result_dir)
         self.SIMILARITY_LLM_FILENAME = similarity_filename
 
-    def save_evaluation_results(self, entity_pred, df_smltry_selmax, recall_score, precision_score, f1_score):
+    def save_evaluation_results(self, entity_pred: str, df_smltry_selmax: pd.DataFrame, recall_score: float, precision_score: float, f1_score: float) -> None:
+        """Save the similarities (csv, parquet), their scores (_stats.json) and distribution plot (_hist.png) of one entity"""
         similarity_filename = f"{entity_pred.replace('_pred', '')}_{self.SIMILARITY_LLM_FILENAME}"
         similarity_filepath = Path(self.PATH_EVAL_RESULT / similarity_filename)
 

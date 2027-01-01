@@ -28,6 +28,11 @@ import re
 import time
 
 import pandas as pd
+from langchain_core.language_models import BaseChatModel
+from langchain_core.runnables import Runnable
+from langgraph.graph import StateGraph
+from langgraph.graph.state import CompiledStateGraph
+from pydantic import BaseModel
 
 from src.settings import init_logger
 
@@ -39,11 +44,9 @@ class LengthLimitError(RuntimeError):
 
 
 class LlmExtract:
-    """LLM-extractor (e.g. gpt-oss served by vLLM, see scripts/serve_vllm_gptoss.sbatch) for the extraction of CI impacts.
-
-    Holds the chat model, the model with bound tools (NER tool) and the compiled LangGraph workflow.
-    The graph nodes, prompts and output schemas are defined in the workflow (notebooks/extract_ciimpacts.py)
-    and use .structured(schema) and .llm_tool of this class.
+    """LLM-extractor (e.g. gpt-oss served by vLLM, see run_scripts/serve_vllm_*.sbatch) for the extraction of CI impacts.
+    Holds the chat model, the model with bound NER tool and the compiled LangGraph workflow, whose nodes
+    (src/models/graph.py) use .structured(schema) and .llm_tool of this class.
 
     usage:
         llm_extract = LlmExtract(s.LLM_EXTRACTOR_MODEL, s.LLM_EXTRACTOR_BASE_URL, s.VLLM_API_KEY, tools=[get_infrastructure_entities])
@@ -63,8 +66,8 @@ class LlmExtract:
         timeout: int = 300,
         max_tokens: int = 8192,  # counts reasoning + answer: prompt + max_tokens must be <= vLLM --max-model-len (16384)
         reasoning_effort: str | None = "medium",  # gpt-oss: low | medium | high
-        llm=None,
-    ):
+        llm: BaseChatModel | None = None,
+    ) -> None:
         if llm is None:
             from langchain_openai import ChatOpenAI
 
@@ -85,14 +88,15 @@ class LlmExtract:
         self.llm_tool = self.llm.bind_tools(self.tools, tool_choice="any", parallel_tool_calls=False) if self.tools else None
         self.graph = None
 
-    def structured(self, schema):
+    def structured(self, schema: type[BaseModel]) -> Runnable:
         """llm.with_structured_output via tool calling, raising LengthLimitError when max_tokens is reached.
         With method="function_calling" langchain returns None instead of raising openai.LengthFinishReasonError,
         which would make the `while result is None` retries loop on the same (deterministic) overrun.
         """
         from langchain_core.runnables import RunnableLambda
 
-        def _parse(output):
+        def _parse(output: dict) -> BaseModel | None:
+            """Parsed answer, raises on a token-limit overrun or parsing error"""
             if output["parsed"] is None and output["raw"].response_metadata.get("finish_reason") == "length":
                 usage = output["raw"].usage_metadata or {}
                 raise LengthLimitError(
@@ -105,7 +109,7 @@ class LlmExtract:
 
         return self.llm.with_structured_output(schema, method="function_calling", include_raw=True) | RunnableLambda(_parse)
 
-    def compile(self, builder):
+    def compile(self, builder: StateGraph) -> CompiledStateGraph:
         """Compile the LangGraph workflow (StateGraph builder) which is run by .extract()"""
         self.graph = builder.compile()
         return self.graph
@@ -117,7 +121,7 @@ class LlmExtract:
 
         return isinstance(error, LengthLimitError | openai.LengthFinishReasonError)
 
-    def extract(self, text: str, max_retries: int = 1, retry_wait: int = 60, **state) -> dict:
+    def extract(self, text: str, max_retries: int = 1, retry_wait: int = 60, **state: object) -> dict:
         """Run the graph on a text chunk and return the final graph state.
         Other errors than the token limit are retried after retry_wait seconds (e.g. server not reachable);
         the last error is raised if all attempts failed. Further entries of the initial graph state can be given as **state.
@@ -135,7 +139,7 @@ class LlmExtract:
     def smoke_test(
         self,
         text: str = "Flood damage to railway track worth tens of millions of euros",
-        schema=None,
+        schema: type[BaseModel] | None = None,
     ) -> None:
         """Check that the vLLM server responds, incl. tool calling and structured output"""
         from langchain_core.prompts import ChatPromptTemplate
@@ -158,7 +162,7 @@ class LlmExtract:
             print(self.structured(schema).invoke(messages))
 
 
-def normalize_asset(asset):
+def normalize_asset(asset: str | float | None) -> str:
     """Normalize asset names for matching."""
 
     if asset is None or pd.isna(asset):
@@ -174,7 +178,7 @@ def normalize_asset(asset):
     return asset
 
 
-def append_value(current, new_value):
+def append_value(current: str, new_value: str | float | None) -> str:
     """
     Append a value to an existing semicolon-separated cell.
 
@@ -202,7 +206,8 @@ def match_assets(df: pd.DataFrame, source_asset: str) -> pd.Series:
     if matches.any() or "infrastructure_name" not in df.columns:
         return matches
 
-    def _is_named(names) -> bool:
+    def _is_named(names: object) -> bool:
+        """True if one of the (comma or "and" separated) names is part of the source asset"""
         if not isinstance(names, str):
             return False
         names = [normalize_asset(name) for name in re.split(r",\s*|\s+and\s+", names)]
@@ -211,7 +216,10 @@ def match_assets(df: pd.DataFrame, source_asset: str) -> pd.Series:
     return df["infrastructure_name"].map(_is_named).astype(bool)
 
 
-def impacts_to_dataframe(data):
+def impacts_to_dataframe(data: dict) -> pd.DataFrame:
+    """One row per infrastructure case of the graph state, the cascading impacts are added to the rows
+    of their source asset (several values separated by "; ")
+    """
     # Get extracted information
     infrastructure_cases = data.get("infrastructure_cases", []) or []
     economic_impacts = data.get("economic_impacts", []) or []

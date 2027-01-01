@@ -29,6 +29,8 @@ import time
 from pathlib import Path
 
 import pandas as pd
+from docling_core.transforms.chunker import BaseChunker
+from docling_core.types import DoclingDocument
 
 import src.document_cleaning as dc
 import src.models.llm_extract as le
@@ -52,15 +54,9 @@ def get_citation(name: str) -> str:
 
 
 class CiImpactPipeline:
-    """Extraction of CI impacts from cleaned documents (DoclingDocument, see dc.PdfProcess, dc.HtmlProcess).
-
-    Per chunk: NER pre-filter (only chunks mentioning infrastructure are passed to the LLMs) -> LLM-extractor (llm_extract)
-    -> LLM-as-a-judge (llm_judge, optional, only for records about CI).
-    Per document: postprocessing of all records (postprocessor, see pp.Postprocessor).
-
-    Saved per document in output_dir:
-        interim_llm_chain_judge_<citation>.csv: all records of the LLMs before the postprocessing
-        llm_chain_judge_<citation>.csv: postprocessed records
+    """Extraction of CI impacts from cleaned documents (see dc.PdfProcess, dc.HtmlProcess). Per chunk: NER pre-filter
+    -> LLM-extractor -> LLM-as-a-judge (optional, only records about CI), per document: postprocessing (pp.Postprocessor).
+    Records before and after the postprocessing are saved as csv in output_dir.
 
     usage:
         pipeline = CiImpactPipeline(chunker, llm_extract, llm_judge, output_dir=OUTPUT_DIR)
@@ -69,7 +65,7 @@ class CiImpactPipeline:
 
     def __init__(
         self,
-        chunker,
+        chunker: BaseChunker,
         llm_extract: le.LlmExtract,
         llm_judge: lj.LlmJudge | None = None,
         ci_patterns: pd.DataFrame | None = None,
@@ -78,10 +74,12 @@ class CiImpactPipeline:
         retry_wait: int = 60,
         verbose: bool = True,
         postprocessor: pp.Postprocessor | None = None,
-    ):
+    ) -> None:
         self.chunker = chunker
         self.llm_extract = llm_extract
         self.llm_judge = llm_judge
+        # output_dir files per document: interim_llm_chain_judge_<citation>.csv (all LLM records before the postprocessing)
+        # and llm_chain_judge_<citation>.csv (postprocessed records)
         # ci_patterns: CI types and their subgroups, for grouping the extracted infrastructure types (not used if a postprocessor is given)
         self.postprocessor = postprocessor or pp.Postprocessor(ci_patterns if ci_patterns is not None else load_ci_patterns())
         self.output_dir = Path(output_dir) if output_dir is not None else None
@@ -94,7 +92,7 @@ class CiImpactPipeline:
         self.not_grouped = pd.DataFrame()  # records whose infrastructure type is no CI type
 
     def extract_chunk(self, text: str, citation: str, chunk_no: int) -> pd.DataFrame | None:
-        """Records of one chunk: LLM-extractor -> LLM-as-a-judge, not postprocessed. None if the chunk contains no CI impacts."""
+        """Records of one chunk: LLM-extractor -> LLM-as-a-judge, not postprocessed. None if there are no CI impacts or the extraction failed."""
         # NER pre-filter: only chunks which mention infrastructure are passed to the LLMs
         if not get_infrastructure_entities.invoke({"text": text}):
             return None
@@ -147,7 +145,7 @@ class CiImpactPipeline:
                 df = pd.concat([df_judged, df[~is_ci]]).sort_index()
         return df
 
-    def extract_document(self, name: str, doclingdoc) -> pd.DataFrame:
+    def extract_document(self, name: str, doclingdoc: DoclingDocument) -> pd.DataFrame:
         """Postprocessed records of all chunks of a cleaned document, saved as csv in output_dir (before and after the postprocessing)"""
         citation = get_citation(name)
         chunks = list(self.chunker.chunk(dl_doc=doclingdoc))

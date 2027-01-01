@@ -29,10 +29,12 @@ usage (from the project root, server running): uv run python run_scripts/smoke_t
 """
 
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # makes "import src..." work from anywhere
 
+from langchain_core.messages import ToolCall
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
@@ -57,6 +59,7 @@ def get_infrastructure_entities(text: str) -> list[str]:
 
 
 def make_llm(max_tokens: int) -> ChatOpenAI:
+    """Chat model of the LLM 1 server with the given token limit"""
     # same settings as llm in extract_ciimpacts.py
     return ChatOpenAI(
         model=s.LLM1_MODEL,
@@ -82,7 +85,8 @@ llm = make_llm(max_tokens=8192)
 failed = []
 
 
-def check(name, fn):
+def check(name: str, fn: Callable[[], object]) -> None:
+    """Run one check and print its result, failed checks are collected in `failed`"""
     try:
         print(f"[OK]   {name}: {fn()}")
     except Exception as e:
@@ -95,19 +99,22 @@ check("models", lambda: [m.id for m in llm.root_client.models.list().data])
 check("plain answer", lambda: llm.invoke("What is 17 * 23? Answer with the number only.").content)
 
 
-def tool_call():
+def tool_call() -> list[ToolCall]:
+    """Check that a forced tool call is returned"""
     calls = llm.bind_tools([get_infrastructure_entities], tool_choice="any", parallel_tool_calls=False).invoke(messages).tool_calls
     assert calls, "no tool call returned"
     return calls
 
 
-def structured_output():
+def structured_output() -> SmokeCases:
+    """Check that structured output via tool calling is parsed"""
     out = llm.with_structured_output(SmokeCases, method="function_calling", include_raw=True).invoke(messages)
     assert out["parsed"] is not None, f"no parsed output, finish_reason={out['raw'].response_metadata.get('finish_reason')}"
     return out["parsed"]
 
 
-def token_limit():
+def token_limit() -> str:
+    """Check that a token-limit overrun is detectable (no parsed output, finish_reason "length")"""
     # 32 tokens are used up by the reasoning: structured_llm relies on parsed=None + finish_reason="length"
     out = make_llm(max_tokens=32).with_structured_output(SmokeCases, method="function_calling", include_raw=True).invoke(messages)
     finish_reason = out["raw"].response_metadata.get("finish_reason")
