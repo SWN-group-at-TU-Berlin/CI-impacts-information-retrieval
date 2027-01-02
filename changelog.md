@@ -10,8 +10,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 ## [Unreleased]
 <!-- summary -->
 
-<!-- ### Fixed -->
+### Fixed
+- `detect_cascade()` (`src/models/graph.py`) no longer retries endlessly if the LLM returns no structured answer: skipped after 5 tries
+
 ### Added
+- Tutorial notebooks `examples/extract_ci_impacts_providers.ipynb` (pipeline with the LLMs via Hugging Face Inference Providers, no vLLM
+  servers needed) and `examples/evaluate_ci_impacts.ipynb` (precision and recall against the manually extracted impacts)
+- `inference_providers/llm_backend.py`: token counting and cost estimate for LLMs called via Hugging Face Inference Providers
 - `Postprocessor` (`src/postprocess.py`) with the postprocessing steps of the evaluation notebook: splitting of combined
   entries, grouping of primary and secondary CI into groups and sectors, cleaning of locations, damages, amounts and
   cascading impacts (empty if `has_cascading_impacts` is False), removal of duplicates
