@@ -16,7 +16,7 @@ All user settings are stored in [`configs/config.yaml`](../configs/config.yaml) 
 | `PATH_RESULTS` | `../results` | extracted records of the pipeline |
 | `PATH_LOGS` | `../logs` | log files |
 | `DOCLING_ARTIFACTS` | `../docling_artifacts` | Docling models for the PDF processing (see [step 3](installation.md#3-docling-models-docling_artifacts)) |
-| `SPACY_MODEL_PIPELINE` | `spacy_model_pipeline` | spaCy pipeline of the NER pre-filter (see [step 4](installation.md#4-spacy-model-pipeline-spacy_model_pipeline)) |
+| `SPACY_MODEL_PIPELINE` | `../spacy_model_pipeline` | spaCy pipeline of the NER pre-filter (see [step 4](installation.md#4-spacy-model-pipeline-spacy_model_pipeline)) |
 | `HF_CACHE_DIR` | `null` | cache of the translation models (see [Translation models](installation.md#translation-models-no-action-needed)), `null` = Hugging Face default (`~/.cache/huggingface/hub`) |
 | `LLM_EXTRACTOR_BASE_URL`, `JUDGE_BASE_URL` | `http://localhost:8000/v1`, `http://localhost:8001/v1` | URLs of the two vLLM servers (see [step 5](installation.md#5-start-the-llm-servers-vllm-and-create-the-api-key)) |
 | `LLM_EXTRACTOR_MODEL`, `JUDGE_MODEL` | `openai/gpt-oss-20b`, `google/gemma-4-31B-it` | served model names |

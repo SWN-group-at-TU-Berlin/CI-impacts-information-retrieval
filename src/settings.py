@@ -58,7 +58,7 @@ class Settings(BaseSettings):
     PATH_RESULTS: Path
     PATH_LOGS: Path
     DOCLING_ARTIFACTS: Path
-    SPACY_MODEL_PIPELINE: Path  # TODO move outside project folder, see related git issue
+    SPACY_MODEL_PIPELINE: Path
     HF_CACHE_DIR: Path | None
     LLM_EXTRACTOR_BASE_URL: str
     JUDGE_BASE_URL: str

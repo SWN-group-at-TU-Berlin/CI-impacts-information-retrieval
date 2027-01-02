@@ -53,7 +53,7 @@ import spacy
 nlp = spacy.load('en_core_web_trf')
 nlp.add_pipe('merge_entities')
 nlp.add_pipe('merge_noun_chunks')
-nlp.to_disk('spacy_model_pipeline')   # path of SPACY_MODEL_PIPELINE
+nlp.to_disk('../spacy_model_pipeline')
 "
 ```
 

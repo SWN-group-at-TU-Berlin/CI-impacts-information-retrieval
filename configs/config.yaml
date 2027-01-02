@@ -12,7 +12,7 @@
 # cleaned documents are stored in <PATH_DATA>/parsed_documents
 PATH_DATA: ../data
 # extracted records (csv per document) of the pipeline
-PATH_RESULTS: ../interim_results_hascascadetype
+PATH_RESULTS: ../results # ../interim_results_hascascadetype
 # log files (logs_<module>.log)
 PATH_LOGS: ../logs
 
@@ -21,7 +21,7 @@ PATH_LOGS: ../logs
 DOCLING_ARTIFACTS: ../docling_artifacts
 # spaCy pipeline (en_core_web_trf + merge_entities + merge_noun_chunks) for the NER pre-filter,
 # created automatically on first use if it does not exist, see docs/installation.md, step 4 "spaCy model pipeline"
-SPACY_MODEL_PIPELINE: spacy_model_pipeline
+SPACY_MODEL_PIPELINE: ../spacy_model_pipeline
 # Hugging Face cache for the translation models (Helsinki-NLP/opus-mt-*-en),
 # null: default cache of Hugging Face (~/.cache/huggingface/hub or $HF_HOME/hub)
 HF_CACHE_DIR: null

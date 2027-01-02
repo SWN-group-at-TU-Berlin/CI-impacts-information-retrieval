@@ -108,7 +108,7 @@ llm_extract = le.LlmExtract(
     base_url=s.LLM_EXTRACTOR_BASE_URL,
     api_key=s.VLLM_API_KEY,
     tools=[get_infrastructure_entities],
-    max_tokens=8192,  # reasoning + answer: prompt + max_tokens must be <= vLLM --max-model-len
+    max_tokens=12000,  # reasoning + answer: prompt + max_tokens must be <= vLLM --max-model-len
     reasoning_effort="medium",
 )
 graph = lg.build_graph(llm_extract)
@@ -123,7 +123,7 @@ llm_judge = lj.LlmJudge(
     extra_rules=pr.JUDGE_EXTRA_RULES,
     ner_fn=lambda text: get_infrastructure_entities.invoke({"text": text}) or [],
     batch_size=2,
-    max_tokens=8000,  # reasoning + answer
+    max_tokens=12000,  # reasoning + answer
     enable_thinking=True,
 )
 
