@@ -228,3 +228,22 @@ def test_match_assets_by_type_or_name(source_asset, expected):
     df = pd.DataFrame({"infrastructure_type": ["highway", "roads", "bridges"], "infrastructure_name": ["A1", "N3, N322 and N332", None]})
     df["_asset_normalized"] = df["infrastructure_type"].apply(le.normalize_asset)
     assert le.match_assets(df, le.normalize_asset(source_asset)).tolist() == expected
+
+
+@pytest.mark.parametrize("n_empty, expected_calls, expected_flag", [(0, 1, True), (4, 5, True), (100, 5, None)])
+def test_detect_cascade_is_skipped_after_max_tries(monkeypatch, n_empty, expected_calls, expected_flag):
+    from src.models import graph as lg
+
+    calls = []
+
+    def fake_structured_llm(schema):
+        def invoke(messages):
+            calls.append(messages)
+            return None if len(calls) <= n_empty else schema(has_cascading_impacts=True)
+
+        return SimpleNamespace(invoke=invoke)
+
+    monkeypatch.setattr(lg, "structured_llm", fake_structured_llm)
+    result = lg.detect_cascade({"text": "The road was flooded.", "infrastructure_cases": SimpleNamespace(cases=[])})
+    assert len(calls) == expected_calls
+    assert result["has_cascading_impacts"].has_cascading_impacts is expected_flag

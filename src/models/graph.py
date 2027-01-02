@@ -25,6 +25,7 @@ Graph for LLM-extractor: nodes, routing and graph structure
 """
 
 import ast
+from types import SimpleNamespace
 from typing import Literal
 
 from langchain_core.messages import HumanMessage
@@ -39,6 +40,9 @@ from src.models.llm_extract import LlmExtract
 from src.models.prompts import *  # noqa: F403  prompts of the graph nodes
 from src.models.schemas import *  # noqa: F403  output schemas and GraphState
 from src.tools.ner import load_ci_patterns
+
+# max. number of LLM calls of detect_cascade() for one chunk, afterwards the step is skipped
+MAX_CASCADE_TRIES = 5
 
 # LLM-extractor used by the graph nodes, set by build_graph()
 _llm_extract = None
@@ -174,22 +178,29 @@ def determine_infrastructure_case(state):
 
 
 def detect_cascade(state) -> GraphState:
+    """Decide if the text mentions cascading impacts. Empty answers (None) are retried, the step is skipped after MAX_CASCADE_TRIES tries:
+    has_cascading_impacts is then None (unknown), so the impacts found by the next nodes are kept but do not count as confirmed.
+    """
+
     class CascadingImpactDetection(BaseModel):
         has_cascading_impacts: bool
 
     llm_structured = structured_llm(CascadingImpactDetection)
-    result = None
-    while not result:
-        result = llm_structured.invoke(
-            [
-                HumanMessage(
-                    content=prompt_has_cascade.format(
-                        text=state["text"],
-                        ci_damages=state["infrastructure_cases"].cases,
-                    )
-                )
-            ]
+    messages = [
+        HumanMessage(
+            content=prompt_has_cascade.format(
+                text=state["text"],
+                ci_damages=state["infrastructure_cases"].cases,
+            )
         )
+    ]
+    for _ in range(MAX_CASCADE_TRIES):
+        result = llm_structured.invoke(messages)
+        if result is not None:
+            break
+    else:
+        print(f"! Detection of cascading impacts skipped: no structured answer after {MAX_CASCADE_TRIES} tries")
+        result = SimpleNamespace(has_cascading_impacts=None)
     print("has_cascading_impacts", result)
 
     return {"has_cascading_impacts": result}
